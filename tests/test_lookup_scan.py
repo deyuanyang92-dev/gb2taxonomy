@@ -88,3 +88,14 @@ def test_add_header_columns_merges_platform_and_sra(monkeypatch):
     assert failed == ["B.1"]
     assert out.loc[0, "Sequencing Technology"] == "Illumina" and out.loc[0, "SRA"] == "SRR1"
     assert out.loc[1, "Assembly Method"] == "" and "Genome Coverage" in out.columns
+
+
+def test_free_text_assembly_from_dtol_comment():
+    from g2t.lookup_scan import free_text_assembly
+
+    c = ("The assembly x is based on 43x PacBio data and Arima2 Hi-C data. Initial PacBio assembly generation with "
+         "Hifiasm in Hi-C integrated mode. The mitochondrial genome was assembled using MitoHiFi.")
+    r = free_text_assembly(c)
+    assert r == {"Sequencing Technology": "PacBio; Hi-C", "Assembly Method": "Hifiasm; MitoHiFi",
+                 "Genome Coverage": "43x"}
+    assert free_text_assembly("Complete genome.") == {}

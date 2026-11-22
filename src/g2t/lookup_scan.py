@@ -32,6 +32,31 @@ _DDL = """CREATE TABLE IF NOT EXISTS headers(
   accession TEXT, version TEXT, data TEXT, fetched_at REAL, PRIMARY KEY(accession, version))"""
 
 
+PLATFORMS = ["PacBio", "HiFi", "Nanopore", "Oxford Nanopore", "ONT", "Illumina", "HiSeq", "NovaSeq", "MiSeq", "BGISEQ",
+             "DNBSEQ", "MGISEQ", "Ion Torrent", "454", "Sanger", "Hi-C"]
+ASSEMBLERS = ["Hifiasm", "MitoHiFi", "NOVOPlasty", "GetOrganelle", "MitoZ", "SPAdes", "MEGAHIT", "Unicycler", "Flye",
+              "Canu", "Velvet", "MITObim", "IDBA-UD", "IDBA", "ABySS", "SOAPdenovo", "Trinity", "Newbler", "MIRA",
+              "Geneious", "CLC", "Ray", "wtdbg2", "Raven", "Falcon", "MitoFinder", "MitoGeneExtractor", "Miniasm"]
+_COV = re.compile(r"\b(\d+(?:\.\d+)?)\s*[xX]\b")
+
+
+def _words(comment: str, names: list[str]) -> list[str]:
+    found = [(m.start(), n) for n in names if (m := re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", comment, re.I))]
+    return [n for _, n in sorted(found)]
+
+
+def free_text_assembly(comment: str) -> dict[str, str]:
+    """Platform / assembler / coverage named in prose ("based on 43x PacBio data ... assembled using MitoHiFi")."""
+    out: dict[str, str] = {}
+    if plat := _words(comment, PLATFORMS):
+        out["Sequencing Technology"] = "; ".join(dict.fromkeys(plat))
+    if asm := _words(comment, ASSEMBLERS):
+        out["Assembly Method"] = "; ".join(asm)
+    if m := _COV.search(comment):
+        out["Genome Coverage"] = m.group(1) + "x"
+    return out
+
+
 def parse_text(text: str) -> list[dict[str, str]]:
     """GenBank (header-only) text -> one metadata dict per record."""
     rows = []
@@ -43,6 +68,10 @@ def parse_text(text: str) -> list[dict[str, str]]:
         asm, src = extract_assembly_from_record(rec)
         d.update(asm or {})
         d["assembly_source"] = src
+        extra = {k: v for k, v in free_text_assembly(d.get("Comment", "")).items() if not d.get(k)}
+        if extra:
+            d.update(extra)
+            d["assembly_source"] = f"{src}+comment_freetext" if src else "comment_freetext"
         refs = rec.annotations.get("references") or []
         pub = [r for r in refs if r.journal and not r.journal.startswith("Submitted")]
         d["published_journal"] = " | ".join(r.journal for r in pub)
