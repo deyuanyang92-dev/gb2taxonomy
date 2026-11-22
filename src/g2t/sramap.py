@@ -31,7 +31,7 @@ def _query(q: str) -> list[dict[str, str]]:
 
 
 def runs_meta(runs: list[str], cache: Cache) -> dict[str, dict[str, str]]:
-    todo = [r for r in runs if f"{CACHE_VERSION}:sr:{r}" not in cache.d]
+    todo = [r for r in runs if cache.stale(f"{CACHE_VERSION}:sr:{r}")]
     for i in range(0, len(todo), 50):
         part = todo[i:i + 50]
         got = {d["run"]: d for d in _query(" OR ".join(f"run_accession={r}" for r in part))}

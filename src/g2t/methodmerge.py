@@ -36,7 +36,7 @@ def merge(stats: pd.DataFrame, sra: pd.DataFrame | None = None, lit: pd.DataFram
 
     if sra is not None and len(sra):
         g = sra.fillna("")
-        g = g[(g.get("genomic", "") == "yes")]
+        g = g[g["genomic"] == "yes"] if "genomic" in g else g.iloc[0:0]  # placeholder-only: no genomic column
         for acc, grp in g.groupby("accession"):
             plats = sorted({p for p in grp["platform"] if p})
             word = {"PACBIO_SMRT": "PacBio", "OXFORD_NANOPORE": "Nanopore", "ILLUMINA": "Illumina"}
@@ -48,7 +48,7 @@ def merge(stats: pd.DataFrame, sra: pd.DataFrame | None = None, lit: pd.DataFram
                 out.at[i, "seq_category"] = cat
     if lit is not None and len(lit):
         L = lit.fillna("")
-        L = L[L.get("lit_role", "").isin(["reports", "record_reference"])]
+        L = L[L["lit_role"].isin(["reports", "record_reference"])] if "lit_role" in L else L.iloc[0:0]
         for _, r in L.iterrows():
             src = f"paper PMID {r.get('lit_pmid', '')} ({r.get('lit_role', '')})"
             put(r["accession"], "platform", r.get("lit_seq_platforms", ""), src)
@@ -58,7 +58,7 @@ def merge(stats: pd.DataFrame, sra: pd.DataFrame | None = None, lit: pd.DataFram
     out["genome_assembly"] = out["genome_method"] = out["genome_seq_tech"] = ""
     if genome is not None and len(genome):
         G = genome.fillna("")
-        G = G[G["genome_assembly"] != ""]
+        G = G[G["genome_assembly"] != ""] if "genome_assembly" in G else G.iloc[0:0]
         for acc, grp in G.groupby("accession"):
             i = idx.get(acc)
             if i is None:

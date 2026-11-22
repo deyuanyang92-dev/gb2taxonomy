@@ -33,3 +33,18 @@ def test_genome_columns_are_context_only():
     r = merge(stats, genome=gen).iloc[0]
     assert r.genome_assembly == "GCA_1; GCA_2" and r.genome_method == "Hifiasm" and r.genome_seq_tech == "PacBio"
     assert r.assembler == ""
+
+
+def test_merge_tolerates_placeholder_only_layers():
+    """A single accession with no run in ENA, no article and no genome: layers lack genomic / lit_role columns."""
+    import pandas as pd
+
+    from g2t import methodmerge as mm
+
+    stats = pd.DataFrame([{"accession": "A1.1", "organism": "x", "seq_category": "Unknown", "seq_platforms": "",
+                           "assemblers": "", "assembler_group": "Unknown"}])
+    sra = pd.DataFrame([{"accession": "A1.1", "note": "no run found in ENA"}])
+    lit = pd.DataFrame([{"accession": "A1.1", "lit_note": "no article mentions it"}])
+    genome = pd.DataFrame([{"accession": "A1.1", "note": "no genome assembly for this BioSample in ENA"}])
+    out = mm.merge(stats, sra, lit, genome)
+    assert list(out.accession) == ["A1.1"]
