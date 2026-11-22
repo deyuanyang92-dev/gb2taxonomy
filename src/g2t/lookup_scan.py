@@ -26,7 +26,7 @@ from g2t._extract.parse import extract_assembly_from_record, extract_metadata
 BATCH = 200
 LEAD = ["accession", "Organism", "Length", "Topology", "Definition", "specimen_voucher", "isolate", "country",
         "collection_date", "published_journal", "pmids", "Assembly Method", "Sequencing Technology",
-        "Genome Coverage", "assembly_source", "BioProject", "BioSample", "SRA", "fetched_at"]
+        "Genome Coverage", "assembly_steps", "assembly_source", "BioProject", "BioSample", "SRA", "fetched_at"]
 
 _DDL = """CREATE TABLE IF NOT EXISTS headers(
   accession TEXT, version TEXT, data TEXT, fetched_at REAL, PRIMARY KEY(accession, version))"""
@@ -45,14 +45,43 @@ def _words(comment: str, names: list[str]) -> list[str]:
     return [n for _, n in sorted(found)]
 
 
+_BASED = re.compile(r"\bbased on (.+?)(?:\s+generated\b|\s+produced\b|\s+obtained\b|[.;]\s|[.;]?$)", re.S)
+_STEPS = re.compile(r"sequence of steps:\s*(.+?)\.(?:\s+[A-Z]|\s*$)", re.S)
+_TOOL = re.compile(r"\b(?:with|using|via)\s+((?:[A-Z][\w.+-]*|[a-z]+\d[\w.-]*)(?:\s+v(?:ersion)?\.?\s*\d[\w.]*)?)"
+                   r"|\b([A-Z][A-Za-z0-9.+-]{2,})\s+(?:was|were)\s+used\b")
+_NOT_TOOL = {"The", "This", "These", "Hi", "Hi-C", "HiC", "Chromosome", "Chromosomes", "Dr", "Mr"}
+
+
 def free_text_assembly(comment: str) -> dict[str, str]:
-    """Platform / assembler / coverage named in prose ("based on 43x PacBio data ... assembled using MitoHiFi")."""
+    """Platform / coverage / assembly steps and tools written as prose, e.g. the Earth BioGenome / DToL comment
+    "is based on 43x PacBio data and Arima2 Hi-C data ... initial PacBio assembly generation with Hifiasm ... The
+    mitochondrial genome was assembled using MitoHiFi". Sentence patterns first; the name lists only fill gaps."""
+    c = " ".join(comment.split())
     out: dict[str, str] = {}
-    if plat := _words(comment, PLATFORMS):
+    if m := _BASED.search(c):
+        techs, covs = [], []
+        for item in re.split(r",\s*|\s+and\s+", m.group(1)):
+            item = re.sub(r"\s+(?:data|reads?|sequencing)$", "", item.strip())
+            if cm := _COV.match(item):
+                covs.append(cm.group(1) + "x")
+                item = item[cm.end():].strip()
+            if item and len(item) < 40:
+                techs.append(item)
+        if techs:
+            out["Sequencing Technology"] = "; ".join(dict.fromkeys(techs))
+        if covs:
+            out["Genome Coverage"] = "; ".join(covs)
+    if m := _STEPS.search(c):
+        out["assembly_steps"] = m.group(1).strip()
+    tools = [(a or b).rstrip(".,;:") for a, b in _TOOL.findall(c)]
+    tools = [t for t in dict.fromkeys(tools) if t.split()[0] not in _NOT_TOOL]
+    if tools:
+        out["Assembly Method"] = "; ".join(tools)
+    if "Sequencing Technology" not in out and (plat := _words(c, PLATFORMS)):
         out["Sequencing Technology"] = "; ".join(dict.fromkeys(plat))
-    if asm := _words(comment, ASSEMBLERS):
+    if "Assembly Method" not in out and (asm := _words(c, ASSEMBLERS)):
         out["Assembly Method"] = "; ".join(asm)
-    if m := _COV.search(comment):
+    if "Genome Coverage" not in out and (m := _COV.search(c)):
         out["Genome Coverage"] = m.group(1) + "x"
     return out
 
@@ -173,8 +202,8 @@ def scan(con: sqlite3.Connection, accessions: list[str], max_age: float | None =
     return pd.DataFrame(got, columns=cols).fillna(""), failed
 
 
-FAMILY_EXTRA = ["Sequencing Technology", "Assembly Method", "Genome Coverage", "BioProject", "BioSample", "SRA",
-                "published_journal", "pmids"]
+FAMILY_EXTRA = ["Sequencing Technology", "Assembly Method", "assembly_steps", "Genome Coverage", "BioProject", "BioSample",
+                "SRA", "published_journal", "pmids"]
 
 
 def add_header_columns(con: sqlite3.Connection, tab: pd.DataFrame, max_age: float | None = None,
