@@ -37,6 +37,7 @@
 | `g2t-mitostats` | mitogenome records → tables, thesis-style figures, interactive HTML report | how were the mitogenomes of a clade sequenced and assembled, and where were they published? |
 | `g2t-cite` | records marked "Unpublished" → their papers on Crossref | complete the journal information |
 | `g2t-screen` | records + g2t types → per marker, sequences almost identical to another genus or far from all others (possible contamination or misidentification); runs as step 5 of `g2t`; `--tree` places every sequence in gene trees with related families (FAMSA + FastTree, as OrthoFinder) and flags those sitting in another family or genus | find what used to take align → distances → tree by hand, e.g. Opheliidae COI OQ417162 "Polyophthalmus pictus" 0.4% from *Armandia* |
+| `g2t-lookup` | result CSVs → local SQLite library; query one accession (text) or many (TSV): SRA runs, platform, assembler + source, same-BioSample genome, papers; reverse lookup by run / BioSample / GCA / PMID | answer "what do we know about this accession?" in under a second without knowing which output directory it came from |
 | `g2t-verify` | records + g2t types → which rRNA the sequence really is (12S, 16S, 18S, 5.8S, 28S, ITS1/ITS2), with coordinates and cut regions | catch mislabelled records, e.g. 16S titled "small subunit" (Hesionidae) or "18S…ITS…28S" records holding only ITS |
 
 ## Installation

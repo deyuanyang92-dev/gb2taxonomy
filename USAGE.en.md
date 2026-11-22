@@ -545,3 +545,15 @@ MIT License
 When the external database has no close relative of a lineage (e.g. *Polyophthalmus* COI hitting a barnacle or squid at 77-80%), external BLAST can only say "no reference"; the dataset BLAST lets the records vouch for each other.
 
 Two new CHECK reasons in `verdict.csv`: LCA at phylum or `mixed` with a best hit >=85%; the nearest dataset record sits in another family. An LCA from a best hit <85% is treated as noise and not flagged.
+
+## Fast lookup by accession (g2t-lookup)
+
+```bash
+g2t-lookup ingest OUT/stats          # load a result directory into ~/.cache/g2t/lookup.sqlite (repeatable; an older directory never overwrites newer data, --force overrides)
+g2t-lookup OZ483740.1                # one accession: text (version, platform, assembler + source, nuclear genome, runs, papers)
+g2t-lookup -f accessions.txt         # several: TSV (--long = one row per run/genome/paper; --format json)
+g2t-lookup --by run ERR17174495      # reverse lookup: run / biosample / gca / pmid
+g2t-lookup stats                     # what the library holds and from which files
+```
+
+A bare accession answers with the highest stored version and says so; `OZ1.1` when only `.2` is stored reports "version not in library". "paper search: not done" differs from "paper search: done, none found". `--db` / `G2T_LOOKUP_DB` move the library; `--strict` exits 1 if anything is not found.

@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 新命令 `g2t-lookup`：把 g2t 结果目录（mitostats / methods_final / sra_runs / genome_assemblies / litmethods）导入本地库 `~/.cache/g2t/lookup.sqlite`（`--db` 或环境变量 `G2T_LOOKUP_DB` 可改），之后按登录号秒查：SRA run、平台、组装软件及来源、同 BioSample 核基因组、论文证据。`g2t-lookup ingest DIR` 导入；`g2t-lookup ACC` 一个登录号输出文本，多个或 `-f 列表` 输出 TSV（`--long` 每个 run/基因组/论文一行，`--format json`）；`--by run|biosample|gca|pmid` 反查；`stats` 看库内容；`--strict` 有未找到则退出码 1。身份是（登录号，版本）：不带版本取最高版本并写明，`OZ1.1` 而库里只有 `.2` 时报「版本不在库中」。多 run / 多基因组 / 共用 run 都按一对多存，整组替换；空标识行标 placeholder（「查过没结果」）不计数；旧目录不会覆盖新数据（`--force` 例外）；WAL + 事务，两个进程同时导入安全。本版只读 CSV，不联网。
+
 - 新命令 `g2t-methods`：把 GenBank 记录、SRA run（`g2t-sra`）、论文（`g2t-litmethods`）三处的测序平台与组装软件合并成 `methods_final.csv`，每个值带来源（GenBank 记录 > SRA > 论文；只是被引用的论文不采信）。EBP 线粒体 6309 条：平台已知 5102，组装软件已知 4514（记录 4506 + 论文 8）。`--genome` 另加 `genome_assembly / genome_method / genome_seq_tech` 三列，仅作背景，不写入 `assembler`。
 
 - 新命令 `g2t-genome`：登录号 → BioSample → ENA 上同一标本的核基因组组装（GCA）→ NCBI datasets 的 assembly_method / sequencing_tech（如 Hifiasm, Purge_dups, Yahs + PacBio, Arima）。线粒体没写组装软件的 DToL/ERGA 记录借此补背景信息，不冒充线粒体组装软件。结果带缓存，重跑只查新增。查询按 25 个 BioSample / 20 个 GCA 分批并 6 线程并行（`--workers`），EBP 6309 条全量约 10 分钟、缓存命中重跑 1 秒（原为逐个串行，47 分钟只完成 8%）；NCBI 写的 "various"（提交者未给方法）视为无信息。全量结果：6309 条都有同一 BioSample 的核基因组，4919 条带方法；线粒体组装软件未知的 1795 条中 486 条得到 genome_method（MEGAHIT 203、Hifiasm+Purge_dups+Yahs 55 等）。

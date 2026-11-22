@@ -63,6 +63,7 @@ g2t-methods = "g2t._cli:main_methods"
 g2t-genome = "g2t._cli:main_genome"
 g2t-verify = "g2t._cli:main_verify"
 g2t-screen = "g2t._cli:main_screen"
+g2t-lookup = "g2t._cli:main_lookup"
 
 [tool.setuptools.packages.find]
 where = ["src"]

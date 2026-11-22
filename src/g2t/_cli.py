@@ -331,3 +331,11 @@ def main_genome(argv=None):
     from g2t.genomeasm import main
 
     return main(argv)
+
+
+def main_lookup(argv=None):
+    """g2t-lookup — Look up everything stored for a GenBank accession (local SQLite library)."""
+    _version_flag(argv, "g2t-lookup")
+    from g2t.lookup import main
+
+    return main(argv)

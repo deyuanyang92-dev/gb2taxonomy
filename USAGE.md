@@ -529,3 +529,15 @@ MIT License
 外部库没有某类群的近缘序列时（例如 *Polyophthalmus* COI 只命中 77–80% 的藤壶、乌贼），外部 BLAST 只能说“无参考”；数据集内比对用同一批记录互为参考。
 
 `verdict.csv` 的 CHECK 因此增加两条：LCA 为门或 `mixed` 且最佳命中 ≥85%；数据集内最近记录属于另一个科。最佳命中 <85% 的 LCA 视为噪声，不标记。
+
+## 按登录号快速查询（g2t-lookup）
+
+```bash
+g2t-lookup ingest OUT/stats          # 把结果目录导入 ~/.cache/g2t/lookup.sqlite（可重复，旧目录不覆盖新数据，--force 例外）
+g2t-lookup OZ483740.1                # 一个登录号：文本（版本、平台、组装软件及来源、核基因组、run、论文）
+g2t-lookup -f accessions.txt         # 多个：TSV（--long 每个 run/基因组/论文一行；--format json）
+g2t-lookup --by run ERR17174495      # 反查：run / biosample / gca / pmid
+g2t-lookup stats                     # 库里有什么、来自哪些文件
+```
+
+不带版本取最高版本并写明；`OZ1.1` 而库里只有 `.2` 时报「版本不在库中」。`论文检索：未做` 与 `论文检索：已做，无结果` 是两回事。`--db` 或 `G2T_LOOKUP_DB` 改库位置；`--strict` 有未找到则退出码 1。

@@ -19,12 +19,13 @@ organize
 options:
   -h, --help            show this help message and exit
   --version             Print the g2t version and exit
-  -i, --input INPUT [INPUT ...]
+  -i INPUT [INPUT ...], --input INPUT [INPUT ...]
                         GenBank files or directories
-  -o, --output OUTPUT   Root output directory
+  -o OUTPUT, --output OUTPUT
+                        Root output directory
   --stream, --no-stream
                         Stream the extraction step (default; same results,
-                        less memory on large inputs)
+                        less memory on large inputs) (default: True)
   --batch               Use batch parallel processing
   --max_tasks MAX_TASKS
                         Max parallel tasks for batch mode
@@ -68,15 +69,17 @@ Download GenBank records of a taxon from NCBI.
 
 options:
   -h, --help            show this help message and exit
-  -t, --taxon NAME|TAXID
+  -t NAME|TAXID, --taxon NAME|TAXID
                         taxon name or NCBI taxid
-  -a, --accessions FILE
+  -a FILE, --accessions FILE
                         file with one accession per line (or first column of a
                         .csv/.tsv), instead of -t
-  -o, --output DIR      output root; records go to DIR/TAG/ (default:
+  -o DIR, --output DIR  output root; records go to DIR/TAG/ (default:
                         <taxon>_gb)
-  -e, --email ADDR      e-mail for NCBI (default: $NCBI_EMAIL)
-  -k, --api-key KEY     NCBI API key (default: $NCBI_API_KEY, else api_key= in
+  -e ADDR, --email ADDR
+                        e-mail for NCBI (default: $NCBI_EMAIL)
+  -k KEY, --api-key KEY
+                        NCBI API key (default: $NCBI_API_KEY, else api_key= in
                         ~/.config/g2t/credentials)
   --validate            parse the batch files with Biopython afterwards
 
@@ -111,8 +114,8 @@ update:
 run:
   -n, --dry-run         report counts and records to fetch; write nothing
   --report              also count records per gene (extra NCBI searches)
-  -b, --batch-size N    records per request and batch file (default: 500)
-  -w, --workers N       parallel NCBI requests (default: 3; 8 with an API key,
+  -b N, --batch-size N  records per request and batch file (default: 500)
+  -w N, --workers N     parallel NCBI requests (default: 3; 8 with an API key,
                         which allows 10 requests/s)
   -q, --quiet           no progress output
 
@@ -137,25 +140,26 @@ usage: g2t-extract [-h] -i INPUT [INPUT ...] [-o OUTPUT] [-m METADATA_OUTPUT]
                    [--log_interval LOG_INTERVAL]
                    [--metadata_delimiter METADATA_DELIMITER]
                    [--assembly_delimiter ASSEMBLY_DELIMITER]
-                   [--final_delimiter FINAL_DELIMITER] [--only_assembly_meta |
-                   --only_except_assembly_meta] [--update_taxonomy]
-                   [--no_report] [--no_tracking] [--no_recursive]
-                   [--if_use_chunksize]
+                   [--final_delimiter FINAL_DELIMITER]
+                   [--only_assembly_meta | --only_except_assembly_meta]
+                   [--update_taxonomy] [--no_report] [--no_tracking]
+                   [--no_recursive] [--if_use_chunksize]
 
 GenBank Metadata Extractor (refactored): 3-strategy Assembly + record tracking
 
 options:
   -h, --help            show this help message and exit
-  -i, --input INPUT [INPUT ...]
+  -i INPUT [INPUT ...], --input INPUT [INPUT ...]
                         Input GenBank files or directories (default: None)
-  -o, --output OUTPUT   Output directory (default: .)
-  -m, --metadata-output METADATA_OUTPUT
+  -o OUTPUT, --output OUTPUT
+                        Output directory (default: .)
+  -m METADATA_OUTPUT, --metadata-output METADATA_OUTPUT
                         Metadata table (one row per record) (default:
                         metadata.csv)
-  -a, --assembly-output ASSEMBLY_OUTPUT
+  -a ASSEMBLY_OUTPUT, --assembly-output ASSEMBLY_OUTPUT
                         Assembly / sequencing data table (default:
                         assembly.csv)
-  -f, --final-output FINAL_OUTPUT
+  -f FINAL_OUTPUT, --final-output FINAL_OUTPUT
                         Metadata and assembly data merged (default: final.csv)
   --stream, --no-stream
                         Stream processing (default; same results, less memory
@@ -228,8 +232,10 @@ Gene Type Classifier: GenBank metadata -> gene_type labels
 
 options:
   -h, --help            show this help message and exit
-  -i, --input INPUT     Input file (CSV/TSV/Excel) (default: None)
-  -o, --output OUTPUT   Output directory (default: assign_genes_type)
+  -i INPUT, --input INPUT
+                        Input file (CSV/TSV/Excel) (default: None)
+  -o OUTPUT, --output OUTPUT
+                        Output directory (default: assign_genes_type)
   --prematch_output_file_name PREMATCH_OUTPUT_FILE_NAME
                         Round-1 assignments (file name in -o) (default:
                         assigned_genes_type.csv)
@@ -242,7 +248,7 @@ options:
   --conflicted_sequences CONFLICTED_SEQUENCES
                         Records whose title contradicts the gene type
                         (default: conflicted_genes.csv)
-  --if_remove_matched_sequences, -ifrms IF_REMOVE_MATCHED_SEQUENCES
+  --if_remove_matched_sequences IF_REMOVE_MATCHED_SEQUENCES, -ifrms IF_REMOVE_MATCHED_SEQUENCES
                         yes: stop at the first matching gene type (one gene
                         per record) (default: no)
   --length_range2_mtgenome LENGTH_RANGE2_MTGENOME
@@ -319,7 +325,7 @@ options:
                         atpb,trnk,rps4,atpb)
   --path_dict PATH_DICT
                         External gene dictionary file (default: None)
-  --which_gene_types_extract, --which_gene_types_extact, -wgte WHICH_GENE_TYPES_EXTRACT
+  --which_gene_types_extract WHICH_GENE_TYPES_EXTRACT, --which_gene_types_extact WHICH_GENE_TYPES_EXTRACT, -wgte WHICH_GENE_TYPES_EXTRACT
                         Also write one file per gene type for these types
                         (comma-separated) (default: None)
   --if_recheck_unmatched IF_RECHECK_UNMATCHED
@@ -356,37 +362,37 @@ identifiers.
 
 options:
   -h, --help            show this help message and exit
-  -i, --input, --file INPUT
+  -i INPUT, --input INPUT, --file INPUT
                         Input file (xlsx/xls/csv/tsv/txt)
-  -o, --out OUT         Output directory
+  -o OUT, --out OUT     Output directory
   --quiet               Quiet mode (suppress console output)
   --log_file LOG_FILE   Log file path
   --normalize_column_names NORMALIZE_COLUMN_NAMES
                         Replace column name spaces with underscores; case is
                         preserved (default False)
-  --fill_haplotype, --if_write_haplotype_into_new_species_voucher FILL_HAPLOTYPE
+  --fill_haplotype FILL_HAPLOTYPE, --if_write_haplotype_into_new_species_voucher FILL_HAPLOTYPE
                         Fill empty primary_voucher with haplotype (default
                         False)
-  --columns_to_combine, --which_columes_want_combine COLUMNS_TO_COMBINE
+  --columns_to_combine COLUMNS_TO_COMBINE, --which_columes_want_combine COLUMNS_TO_COMBINE
                         Columns used to generate primary_voucher, in priority
                         order
-  --fallback_column, --which_volumn_write2_still_empty_species_voucher FALLBACK_COLUMN
+  --fallback_column FALLBACK_COLUMN, --which_volumn_write2_still_empty_species_voucher FALLBACK_COLUMN
                         Fallback column to fill empty primary_voucher
-  --combine_species_name, --if_species_voucher_combine_species_name COMBINE_SPECIES_NAME
+  --combine_species_name COMBINE_SPECIES_NAME, --if_species_voucher_combine_species_name COMBINE_SPECIES_NAME
                         Combine species name with primary_voucher
-  --primary_voucher_column_name, --name_of_pse_species_voucher PRIMARY_VOUCHER_COLUMN_NAME
+  --primary_voucher_column_name PRIMARY_VOUCHER_COLUMN_NAME, --name_of_pse_species_voucher PRIMARY_VOUCHER_COLUMN_NAME
                         Column name for the primary voucher identifier
-  --updated_voucher_column_name, --name_of_upated_speces_voucher UPDATED_VOUCHER_COLUMN_NAME
+  --updated_voucher_column_name UPDATED_VOUCHER_COLUMN_NAME, --name_of_upated_speces_voucher UPDATED_VOUCHER_COLUMN_NAME
                         Column name for the updated voucher identifier
-  --species_name_column, --which_colum_is_species_name SPECIES_NAME_COLUMN
+  --species_name_column SPECIES_NAME_COLUMN, --which_colum_is_species_name SPECIES_NAME_COLUMN
                         Column containing species names
-  --simple_csv_columns, --which_volumns_you_want_for_simple_csv SIMPLE_CSV_COLUMNS
+  --simple_csv_columns SIMPLE_CSV_COLUMNS, --which_volumns_you_want_for_simple_csv SIMPLE_CSV_COLUMNS
                         Columns to include in the simple output CSV
-  --generate_simple_csv, --if_generate_simple_csv GENERATE_SIMPLE_CSV
+  --generate_simple_csv GENERATE_SIMPLE_CSV, --if_generate_simple_csv GENERATE_SIMPLE_CSV
                         Generate simple CSV output
-  --generate_frequency_groups, --if_generate_sorted_group GENERATE_FREQUENCY_GROUPS
+  --generate_frequency_groups GENERATE_FREQUENCY_GROUPS, --if_generate_sorted_group GENERATE_FREQUENCY_GROUPS
                         Generate frequency group files (occurrences 2-8)
-  --combine_order, --set_combine_order_for_species_voucher_new {species_name+pse,pse+species_name}
+  --combine_order {species_name+pse,pse+species_name}, --set_combine_order_for_species_voucher_new {species_name+pse,pse+species_name}
                         How to combine species name with voucher
 ```
 
@@ -400,8 +406,9 @@ Evidence-based merging of voucher variants (Step 3b)
 
 options:
   -h, --help            show this help message and exit
-  -i, --input INPUT     updated_species_voucher.csv from g2t-voucher
-  -o, --output_dir OUTPUT_DIR
+  -i INPUT, --input INPUT
+                        updated_species_voucher.csv from g2t-voucher
+  -o OUTPUT_DIR, --output_dir OUTPUT_DIR
                         Output directory
   --min_confidence {high,medium}
                         high = merge only with strong evidence (shared
@@ -428,33 +435,35 @@ Species-Gene Organizer: group gene assignments by species
 
 options:
   -h, --help            show this help message and exit
-  -i, --input INPUT     Input file (CSV/TSV/Excel)
-  -o, --output OUTPUT   Output filename
-  --group_column, --which_column_as_species_voucher GROUP_COLUMN
+  -i INPUT, --input INPUT
+                        Input file (CSV/TSV/Excel)
+  -o OUTPUT, --output OUTPUT
+                        Output filename
+  --group_column GROUP_COLUMN, --which_column_as_species_voucher GROUP_COLUMN
                         Column to group rows by
-  --first_column_name, --first_row_name FIRST_COLUMN_NAME
+  --first_column_name FIRST_COLUMN_NAME, --first_row_name FIRST_COLUMN_NAME
                         Name for the first column in output
-  --second_column_name, --second_row_name SECOND_COLUMN_NAME
+  --second_column_name SECOND_COLUMN_NAME, --second_row_name SECOND_COLUMN_NAME
                         Name for the second column in output
-  --gene_order, --rank_genes_order_in_rows GENE_ORDER [GENE_ORDER ...]
+  --gene_order GENE_ORDER [GENE_ORDER ...], --rank_genes_order_in_rows GENE_ORDER [GENE_ORDER ...]
                         Gene types to include as columns, in order
-  --metadata_mode, --write_metadata_mode {first_nonempty,casual,advanced,per_gene,all}
+  --metadata_mode {first_nonempty,casual,advanced,per_gene,all}, --write_metadata_mode {first_nonempty,casual,advanced,per_gene,all}
                         How to aggregate metadata across rows
-  --metadata_columns, --mustbe_meta_data_list METADATA_COLUMNS [METADATA_COLUMNS ...]
+  --metadata_columns METADATA_COLUMNS [METADATA_COLUMNS ...], --mustbe_meta_data_list METADATA_COLUMNS [METADATA_COLUMNS ...]
                         Metadata columns to include in output (default:
                         OrganizeConfig.meta_columns)
-  --extra_columns, --extra_information_write_in [EXTRA_COLUMNS ...]
+  --extra_columns [EXTRA_COLUMNS ...], --extra_information_write_in [EXTRA_COLUMNS ...]
                         Additional columns to append to output
-  --mtgenome_prefer_nc, --mtgenome_dupli_write_nc {yes,no}
+  --mtgenome_prefer_nc {yes,no}, --mtgenome_dupli_write_nc {yes,no}
                         Prefer NC_ accessions when mtgenome has duplicates
   --drop_empty_gene_columns
                         leave out gene columns that are empty in every row
                         (default: all gene columns, fixed layout)
   --split_by COLUMN     Also write one matrix per value of COLUMN (e.g.
                         Family, Order) into by_<COLUMN>/ with _summary.csv
-  --organize_18_28s_separately, --if_organize_18_28s_into_seprate {yes,no}
+  --organize_18_28s_separately {yes,no}, --if_organize_18_28s_into_seprate {yes,no}
                         Propagate 18-28s LocusIDs to sub-gene columns
-  --organize_mtgenome_separately, --if_organize_mtgenomes_into_sep {yes,no}
+  --organize_mtgenome_separately {yes,no}, --if_organize_mtgenomes_into_sep {yes,no}
                         Propagate mtgenome LocusIDs to sub-gene columns
   --mtgenome_includes [MTGENOME_INCLUDES ...]
                         Gene columns that receive the accession of a
@@ -471,11 +480,13 @@ Update the NCBI matrix (A) from your own table (B) -> a corrected matrix (C)
 
 options:
   -h, --help            show this help message and exit
-  -m, --matrix MATRIX   matrix A: .xlsx (sheet 'Matrix') / .csv / .tsv
-  -u, --updates UPDATES
+  -m MATRIX, --matrix MATRIX
+                        matrix A: .xlsx (sheet 'Matrix') / .csv / .tsv
+  -u UPDATES, --updates UPDATES
                         table B: your own Excel/csv with any column names (or
                         a g2t corrections template)
-  -o, --output OUTPUT   output C: .xlsx (Matrix / Changes / Problems / Column
+  -o OUTPUT, --output OUTPUT
+                        output C: .xlsx (Matrix / Changes / Problems / Column
                         mapping / Matrix (GenBank)) or .csv (log and problems
                         written next to it)
   --sheet SHEET         sheet of table B (name or 0-based number; default
@@ -503,10 +514,10 @@ Sequencing technology, assembly programs and publications of mitochondrial genom
 
 options:
   -h, --help            show this help message and exit
-  -i, --input PATH [PATH ...]
+  -i PATH [PATH ...], --input PATH [PATH ...]
                         GenBank files or directories (e.g. gb/mitogenome-
                         header)
-  -o, --output DIR      output directory
+  -o DIR, --output DIR  output directory
   --title TITLE         title of the HTML report
   --top N               assemblers shown in the alluvial figure
   --no-figures          skip the PNG/PDF figures
@@ -539,10 +550,11 @@ Find the published paper (Crossref) of GenBank records still marked 'Unpublished
 
 options:
   -h, --help            show this help message and exit
-  -i, --input INPUT [INPUT ...]
+  -i INPUT [INPUT ...], --input INPUT [INPUT ...]
                         GenBank files/folders, or g2t tables (.csv/.tsv/.xlsx)
                         with Ref1Journal.. columns
-  -o, --output OUTPUT   cite.xlsx (or .csv -> _curate.csv + _candidates.csv)
+  -o OUTPUT, --output OUTPUT
+                        cite.xlsx (or .csv -> _curate.csv + _candidates.csv)
   --mailto MAILTO       your e-mail for the Crossref polite pool (default:
                         $CROSSREF_MAILTO; none sent otherwise)
   --delay DELAY         seconds between Crossref queries (default 0.2)
@@ -567,10 +579,10 @@ g2t-verify: check gene assignments against the sequence itself (rRNA profile HMM
 
 options:
   -h, --help            show this help message and exit
-  -i, --input INPUT [INPUT ...]
+  -i INPUT [INPUT ...], --input INPUT [INPUT ...]
                         GenBank files or folders (with sequences)
   --g2t DIR             output folder of the g2t run on these records
-  -o, --output DIR
+  -o DIR, --output DIR
   --models HMM [HMM ...]
                         your own nucleotide HMM file(s) instead of barrnap 0.9
   --all                 scan every record (default: rRNA, unmatched,
@@ -580,7 +592,7 @@ options:
                         or this share of the model (default 0.5)
   --cpu CPU             threads (default: all cores)
   --no-cache            do not reuse or store hits (default cache:
-                        /root/.cache/g2t/verify_hits.sqlite)
+                        /home/cody/.cache/g2t/verify_hits.sqlite)
   --all-models          run every model on every record (default: g2t's region
                         first, others if needed)
 
@@ -595,15 +607,17 @@ examples:
 usage: g2t-screen [-h] -i INPUT [INPUT ...] --g2t DIR [-o CSV] [--tree]
                   [--taxon TAXON] [--background BACKGROUND]
                   [--background-n BACKGROUND_N] [--iqtree] [--support SUPPORT]
+                  [--blast] [--blast-db DB] [--blastn BLASTN]
+                  [--threads THREADS]
 
 g2t-screen: flag possible contaminated or misidentified sequences, marker by marker.
 
 options:
   -h, --help            show this help message and exit
-  -i, --input INPUT [INPUT ...]
+  -i INPUT [INPUT ...], --input INPUT [INPUT ...]
                         GenBank files or folders (with sequences)
   --g2t DIR             output folder of the g2t run on these records
-  -o, --output CSV      default: <g2t>/organized_genes/screen.csv
+  -o CSV, --output CSV  default: <g2t>/organized_genes/screen.csv
 
 phylogenetic screen (gene trees with related families; FAMSA/MAFFT + FastTree/IQ-TREE):
   --tree                also place every sequence in a gene tree with
@@ -616,5 +630,14 @@ phylogenetic screen (gene trees with related families; FAMSA/MAFFT + FastTree/IQ
   --background-n BACKGROUND_N
                         number of related families (default 6)
   --iqtree              IQ-TREE with 1,000 ultrafast bootstraps (slower)
-  --support SUPPORT     branch support needed (default 0.9)
+  --support SUPPORT     branch support needed, 0-1 or percent (default: 0.90
+                        FastTree, 0.95 IQ-TREE UFBoot)
+
+BLAST consensus + translation check + unified verdict.csv:
+  --blast               BLAST every marker, compare the consensus with the
+                        name
+  --blast-db DB         nucleotide BLAST database with taxids (e.g.
+                        metazoa_marker)
+  --blastn BLASTN       blastn executable
+  --threads THREADS     BLAST threads (default 16)
 ```
