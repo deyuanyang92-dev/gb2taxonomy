@@ -535,6 +535,9 @@ MIT License
 ```bash
 g2t-lookup ingest OUT/stats          # 把结果目录导入 ~/.cache/g2t/lookup.sqlite（可重复，旧目录不覆盖新数据，--force 例外）
 g2t-lookup OZ483740.1                # 一个登录号：文本（版本、平台、组装软件及来源、核基因组、run、论文）
+g2t-lookup --family Nereididae       # 只给科名：列出该科完整线粒体基因组的登录号和元数据（不下载 gb，几秒到十几秒）
+g2t-lookup --family Nereididae --all-mito   # 含片段 / 单基因记录
+g2t-lookup --family Nereididae --fetch      # 再把这些登录号的 SRA / 论文 / 同标本基因组也补进库
 g2t-lookup -f accessions.txt         # 多个：TSV（--long 每个 run/基因组/论文一行；--format json）
 g2t-lookup --by run ERR17174495      # 反查：run / biosample / gca / pmid
 g2t-lookup stats                     # 库里有什么、来自哪些文件

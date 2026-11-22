@@ -502,6 +502,11 @@ def main(argv: list[str] | None = None) -> int:
                     "implies --fetch")
     ap.add_argument("--max-age", type=float, metavar="DAYS",
                     help="fetch: cache entries older than DAYS are refetched (default: cache never expires)")
+    ap.add_argument("--family", metavar="TAXON",
+                    help="list the complete mitochondrial genomes of a taxon (family, genus, ...; name or taxid) from "
+                         "NCBI summaries, no GenBank download; with --fetch also fetch the full layers for them")
+    ap.add_argument("--all-mito", action="store_true",
+                    help="--family: include partial / single-gene mitochondrial records")
     ap.add_argument("--lock-timeout", type=float, default=600.0, metavar="SEC",
                     help="fetch: seconds to wait for another running --fetch (default 600)")
     a = ap.parse_args(argv)
@@ -526,6 +531,22 @@ def main(argv: list[str] | None = None) -> int:
             print(_stats(con))
             return 0
         queries = list(a.items)
+        if a.family:
+            from g2t import lookup_family
+
+            try:
+                tab, label = lookup_family.list_taxon(a.family, db_path(a.db).parent, all_mito=a.all_mito,
+                                                      refresh=a.refresh,
+                                                      max_age=None if a.max_age is None else a.max_age * 86400)
+            except (ValueError, RuntimeError, OSError) as exc:
+                print(f"g2t-lookup: {exc}", file=sys.stderr)
+                return 2
+            print(f"{label}: {len(tab)} {'mitochondrial records' if a.all_mito else 'complete mitogenomes'}",
+                  file=sys.stderr)
+            if not (a.fetch or a.refresh):
+                print(tab.to_csv(sep="\t", index=False), end="")
+                return 0
+            queries = list(tab["accession"])
         if a.file:
             text = sys.stdin.read() if a.file == "-" else Path(a.file).read_text()
             queries += [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.startswith("#")]

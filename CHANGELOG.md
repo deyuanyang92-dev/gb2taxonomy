@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- **`g2t-lookup --family TAXON`：只给科名（属、目等也行，名称或 taxid），不下载 GenBank，直接列出该类群的线粒体登录号和元数据。** 一次 esearch + esummary（JSON，无序列）：登录号.版本、物种、taxid、长度、拓扑、创建/更新日期，以及 NCBI 汇总的 isolate / voucher / country / collection_date、题名。默认只列**完整线粒体基因组**（题名含 complete genome/sequence，10–100 kb），`--all-mito` 含片段和单基因。结果缓存在 `<库目录>/family/`，默认永不过期（`--max-age`、`--refresh` 重取）。只加 `--fetch` 时，再把这些登录号交给下面的 `--fetch` 取 SRA / 论文 / 同标本基因组。真实试验：Nereididae 63 条约 12 秒（再查 4 秒）；Haplotaxidae 完整线粒体基因组 0 条（184 条全是片段）。代码在 `lookup_family.py`。
+
 - **`g2t-lookup --fetch / --refresh / --max-age DAYS`（第二步，联网）：** 库里没有的登录号，`--fetch` 现场从 NCBI（GenBank 记录）、ENA（SRA run、同 BioSample 核基因组）、Europe PMC（论文）取回并入库，再回答；`--refresh` 重取所问的全部登录号。缓存在 `<库目录>/fetch/`，**默认永不过期**，`--max-age` 才限时。保证：任何一层失败或查到空结果而库里已有真实数据时，该层不被替换（报告 `incomplete` / `kept stored`），旧的平台、组装软件列也保留；整个 fetch 用文件锁互斥（`--lock-timeout`）；每次取回的 CSV 存在 `<库目录>/fetched/<UTC时间>-<pid>/`，可用 `g2t-lookup ingest` 重放；GenBank 记录取回时间写入 `fetched_at`，文本输出多一行 `retrieved:`。`g2t-lookup` 的查询路径仍不联网（`--fetch` 才惰性导入联网模块）。
   配套修改：`litmethods.Cache` 支持 `max_age` / `permanent`，`lookup()` 从 `run()` 拆出（golden 测试证明输出不变）；`mitostats.build_table_from_text`、`download.fetch_genbank_text`；`methodmerge` 容忍只含占位行的层；`download._call` 对 `Invalid uid` 不再重试，`resolve_accessions` 遇未知登录号改为逐个查询（此前同批的有效登录号也会被判成"未找到"，并白等约 8 分钟）。
 
