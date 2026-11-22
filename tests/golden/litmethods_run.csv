@@ -1,0 +1,5 @@
+accession,organism,lit_pmid,lit_pmcid,lit_doi,lit_title,lit_authorString,lit_journalTitle,lit_pubYear,lit_via,lit_links,lit_note
+AB000001.1,Sp a,11,PMC11,10.1/x,A mito paper,A,J,2020,accession in article text,https://doi.org/10.1/x; https://pubmed.ncbi.nlm.nih.gov/11/; https://europepmc.org/article/MED/11,full text failed: xml down
+AB000002.1,Sp b,,,,,,,,,,no article mentions it
+AB000003.1,Sp c,,,,,,,,,,search failed: epmc down
+AB000004.1,Sp d,11,PMC11,10.1/x,A mito paper,A,J,2020,accession in article text,https://doi.org/10.1/x; https://pubmed.ncbi.nlm.nih.gov/11/; https://europepmc.org/article/MED/11,full text failed: xml down

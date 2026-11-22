@@ -327,6 +327,18 @@ def run(table: str, out: str, cache_path: str | None = None, limit: int = 0, del
     if limit:
         todo = todo.head(limit)
     cache = Cache(Path(cache_path or Path(out).with_suffix(".cache.json")))
+    res, _failed = lookup(todo, cache, delay)
+    res.to_csv(out, index=False)
+    return res
+
+
+
+def lookup(todo: pd.DataFrame, cache: Cache, delay: float = 0.3) -> tuple[pd.DataFrame, set[str]]:
+    """The literature / ENA-platform rows for the records in `todo` (already filtered by needs_lookup) and the set
+    of accessions where a network step failed (ENA, search, PubMed id, full text): their rows carry what was
+    found, but they are not a complete answer, so a caller keeping a library must not let them replace stored
+    evidence."""
+    failed: set[str] = set()
     rows = []
     cache.defer = True
     for n, (_, r) in enumerate(todo.iterrows(), 1):
@@ -348,10 +360,12 @@ def run(table: str, out: str, cache_path: str | None = None, limit: int = 0, del
                     base["method_source"] = via + ("" if base.get("sra_complete") == "yes" else " (partial run set)")
             except Exception as e:
                 base["sra_note"] = f"ENA read_run failed: {e}"
+                failed.add(acc)
         try:
             hits = cache.get("s:" + acc, lambda a=acc: search_accession(a), ttl=SEARCH_TTL)
         except Exception as e:  # network failure must not stop the batch
             rows.append({**base, "lit_note": f"search failed: {e}"})
+            failed.add(acc)
             continue
         time.sleep(delay)
         own: set[str] = set()  # papers the record itself cites in its REFERENCE block
@@ -363,6 +377,7 @@ def run(table: str, out: str, cache_path: str | None = None, limit: int = 0, del
                         hits = hits + [h]
             except Exception as e:
                 base["lit_note_pmid"] = f"PubMed id lookup failed: {e}"
+                failed.add(acc)
         if not hits:
             rows.append({**base, "lit_note": "no article mentions it"})
             continue
@@ -395,15 +410,15 @@ def run(table: str, out: str, cache_path: str | None = None, limit: int = 0, del
                         row["lit_note"] = "article mentions the accession but does not report depositing it; methods not taken"
                 except Exception as e:
                     row["lit_note"] = f"full text failed: {e}"
+                    failed.add(acc)
                 time.sleep(delay)
             rows.append(row)
             kept += 1
         if not kept:
             rows.append({**base, "lit_note": "no article mentions it"})
     cache.save()
-    res = pd.DataFrame(rows)
-    res.to_csv(out, index=False)
-    return res
+    cache.defer = False
+    return pd.DataFrame(rows), failed
 
 
 def main(argv: list[str] | None = None) -> int:
