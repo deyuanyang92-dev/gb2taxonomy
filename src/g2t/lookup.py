@@ -507,6 +507,10 @@ def main(argv: list[str] | None = None) -> int:
                          "NCBI summaries, no GenBank download; with --fetch also fetch the full layers for them")
     ap.add_argument("--all-mito", action="store_true",
                     help="--family: include partial / single-gene mitochondrial records")
+    ap.add_argument("--scan", action="store_true",
+                    help="header-only scan: all metadata of the records GenBank carries (source qualifiers, assembly "
+                         "method, sequencing technology, BioProject/BioSample, every reference, comment) without "
+                         "downloading sequences; accessions, or with --family; stored in the library")
     ap.add_argument("--lock-timeout", type=float, default=600.0, metavar="SEC",
                     help="fetch: seconds to wait for another running --fetch (default 600)")
     a = ap.parse_args(argv)
@@ -543,7 +547,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             print(f"{label}: {len(tab)} {'mitochondrial records' if a.all_mito else 'complete mitogenomes'}",
                   file=sys.stderr)
-            if not (a.fetch or a.refresh):
+            if not (a.fetch or a.refresh or a.scan):
                 print(tab.to_csv(sep="\t", index=False), end="")
                 return 0
             queries = list(tab["accession"])
@@ -555,6 +559,23 @@ def main(argv: list[str] | None = None) -> int:
         if not queries:
             ap.print_help()
             return 2
+        if a.scan:
+            from g2t import lookup_scan
+
+            if a.by != "accession":
+                print("g2t-lookup: --scan works with accessions (or --family) only", file=sys.stderr)
+                return 2
+            try:
+                tab, failed = lookup_scan.scan(con, queries, refresh=a.refresh,
+                                               max_age=None if a.max_age is None else a.max_age * 86400)
+            except (RuntimeError, OSError) as exc:
+                print(f"g2t-lookup: scan failed: {exc}", file=sys.stderr)
+                return 2
+            print(tab.to_csv(sep="\t", index=False), end="")
+            print(f"scanned {len(tab)} of {len(queries)} records", file=sys.stderr)
+            if failed:
+                print(f"not scanned ({len(failed)}): " + ", ".join(failed), file=sys.stderr)
+            return 1 if (failed and a.strict) else 0
         res = get(con, queries, by=a.by)
         if (a.fetch or a.refresh) and a.by == "accession":
             todo = queries if a.refresh else [r.query for r in res if not r.found]

@@ -1,0 +1,144 @@
+"""Fast metadata scan of many GenBank records without downloading them: header-only efetch (the record without
+its sequence, ~2.5 kb instead of ~16 kb for a mitogenome), parsed with the same code as ``g2t-extract``.
+
+Per record it keeps everything the header carries: LOCUS (length, topology, molecule, division, date), definition,
+keywords, organism + lineage, ALL source qualifiers (voucher, isolate, country, lat_lon, collection date, collector,
+identifier, host, ...), DBLINK (BioProject / BioSample / SRA / Assembly), every REFERENCE (authors, title, journal,
+PubMed, remark), the free-text COMMENT and structured comments, and the assembly data (assembly method, sequencing
+technology, coverage; structured comment first, else the regex over the comment text, with its source named).
+Added: ``published_journal`` (first reference that is not just a submission) and ``pmids``.
+Rows are stored in the ``headers`` table of the lookup library and never expire unless ``max_age`` is given.
+"""
+from __future__ import annotations
+
+import io
+import json
+import re
+import sqlite3
+import time
+
+import pandas as pd
+from Bio import SeqIO
+
+from g2t import download
+from g2t._extract.parse import extract_assembly_from_record, extract_metadata
+
+BATCH = 200
+LEAD = ["accession", "Organism", "Length", "Topology", "Definition", "specimen_voucher", "isolate", "country",
+        "collection_date", "published_journal", "pmids", "Assembly Method", "Sequencing Technology",
+        "Genome Coverage", "assembly_source", "BioProject", "BioSample", "SRA", "fetched_at"]
+
+_DDL = """CREATE TABLE IF NOT EXISTS headers(
+  accession TEXT, version TEXT, data TEXT, fetched_at REAL, PRIMARY KEY(accession, version))"""
+
+
+def parse_text(text: str) -> list[dict[str, str]]:
+    """GenBank (header-only) text -> one metadata dict per record."""
+    rows = []
+    for chunk in re.split(r"^//\s*$", text, flags=re.M):
+        if "LOCUS" not in chunk:
+            continue
+        rec = SeqIO.read(io.StringIO(chunk.strip() + "\n//\n"), "genbank")
+        d = extract_metadata(rec, include_taxonomy=False)
+        asm, src = extract_assembly_from_record(rec)
+        d.update(asm or {})
+        d["assembly_source"] = src
+        refs = rec.annotations.get("references") or []
+        pub = [r for r in refs if r.journal and not r.journal.startswith("Submitted")]
+        d["published_journal"] = " | ".join(r.journal for r in pub)
+        d["pmids"] = "; ".join(r.pubmed_id for r in refs if r.pubmed_id)
+        d["accession"] = f"{d.get('ACCESSION', '')}.{d.get('Version', '')}".rstrip(".")
+        rows.append({k: str(v) for k, v in d.items()})
+    return rows
+
+
+def _fetch(accs: list[str]) -> tuple[list[dict[str, str]], list[str]]:
+    """-> (rows, accessions that could not be fetched). A failing batch is retried, then split in single ones."""
+    for attempt in range(3):
+        try:
+            return parse_text(download._efetch_text(accs, header_only=True)), []
+        except Exception:  # noqa: BLE001 - network / parse
+            time.sleep(2 ** (attempt + 1))
+    if len(accs) == 1:
+        return [], accs
+    rows, bad = [], []
+    for a in accs:
+        r, b = _fetch([a])
+        rows += r
+        bad += b
+    return rows, bad
+
+
+def _real_size(rows: list[dict[str, str]]) -> None:
+    """The header-only record is cut to 1 base (LOCUS says 1 bp, linear): take length and topology from esummary."""
+    from g2t import lookup_family
+
+    try:
+        docs = lookup_family._esummary_json([r["accession"] for r in rows])
+    except Exception:  # noqa: BLE001 - keep the header data; the length stays unknown rather than wrong
+        docs = []
+    by = {str(d.get("accessionversion", "")): d for d in docs}
+    for r in rows:
+        d = by.get(r["accession"])
+        if d:
+            r["Length"] = f"{d.get('slen', '')} bp"
+            r["Topology"] = str(d.get("topology", "")).capitalize()
+        else:
+            r["Length"] = r["Topology"] = ""
+
+
+def _stored(con: sqlite3.Connection, acc: str, max_age: float | None) -> dict[str, str] | None:
+    bare, _, ver = acc.partition(".")
+    q = "SELECT data, fetched_at FROM headers WHERE accession=?"
+    args: list = [bare]
+    if ver:
+        q += " AND version=?"
+        args.append(ver)
+    rows = con.execute(q, args).fetchall()
+    if not rows:
+        return None
+    data, at = max(rows, key=lambda r: json.loads(r[0]).get("Version", "0").zfill(6))
+    if max_age is not None and time.time() - at > max_age:
+        return None
+    out: dict[str, str] = json.loads(data)
+    return out
+
+
+def scan(con: sqlite3.Connection, accessions: list[str], max_age: float | None = None,
+         refresh: bool = False, email: str | None = None) -> tuple[pd.DataFrame, list[str]]:
+    """Header metadata of the accessions; stored ones come from the library. -> (table, failed accessions)."""
+    con.execute(_DDL)
+    accs = list(dict.fromkeys(a.strip() for a in accessions if a.strip()))
+    have: dict[str, dict[str, str]] = {}
+    todo = []
+    for a in accs:
+        d = None if refresh else _stored(con, a, max_age)
+        if d is None:
+            todo.append(a)
+        else:
+            have[a] = d
+    failed: list[str] = []
+    if todo:
+        delay = download.setup_entrez(email)
+        for i in range(0, len(todo), BATCH):
+            part = todo[i : i + BATCH]
+            rows, bad = _fetch(part)
+            failed += bad
+            _real_size(rows)
+            now = time.time()
+            for r in rows:
+                r["fetched_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+                con.execute("INSERT OR REPLACE INTO headers VALUES(?,?,?,?)",
+                            (r.get("ACCESSION", ""), r.get("Version", ""), json.dumps(r, ensure_ascii=False), now))
+            con.commit()
+            by = {r["accession"]: r for r in rows} | {r.get("ACCESSION", ""): r for r in rows}
+            for a in part:
+                if a in by:
+                    have[a] = by[a]
+            time.sleep(delay)
+    got = [have[a] for a in accs if a in have]
+    keys = list(dict.fromkeys(k for r in got for k in r))
+    skip = {"ACCESSION", "Version", "LocusID"}
+    cols = [c for c in LEAD if c in keys] + sorted(c for c in keys if c not in LEAD and c not in skip)
+    failed += [a for a in accs if a not in have and a not in failed]
+    return pd.DataFrame(got, columns=cols).fillna(""), failed
