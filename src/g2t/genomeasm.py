@@ -60,7 +60,7 @@ def _fill(cache: Cache, prefix: str, keys: list[str], size: int, fn, workers: in
     ck = lambda k: f"{CACHE_VERSION}:{prefix}:{k}"  # noqa: E731
     ts = cache.d.setdefault("_ts", {})
     now = time.time()
-    todo = [k for k in dict.fromkeys(keys) if ck(k) not in cache.d or (ttl and now - ts.get(ck(k), 0) > ttl)]
+    todo = [k for k in dict.fromkeys(keys) if cache.stale(ck(k), ttl)]
     if not todo:
         return
     batches = _chunks(todo, size)

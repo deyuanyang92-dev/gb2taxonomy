@@ -57,8 +57,12 @@ SEARCH_TTL = 30 * 86400  # Europe PMC search hits are re-queried after 30 days
 class Cache:
     """JSON file cache so reruns do not query Europe PMC again; written atomically, a damaged file is ignored."""
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, max_age: float | None = None, permanent: bool = False):
+        """max_age (seconds) overrides every entry's own ttl (0 = refetch what is asked for); permanent=True with no
+        max_age keeps entries forever (g2t-lookup); otherwise each call's ttl applies (legacy behaviour)."""
         self.path = path
+        self.max_age = max_age
+        self.permanent = permanent
         self.d: dict[str, Any] = {}
         if path.exists():
             try:
@@ -70,13 +74,27 @@ class Cache:
         """Cached fn(); with ttl (seconds) an entry older than that is fetched again (search results go stale:
         a paper may be indexed later)."""
         key = f"{CACHE_VERSION}:{key}" if not key.startswith("x:") else key
-        ts = self.d.setdefault("_ts", {})
-        if key not in self.d or (ttl is not None and time.time() - ts.get(key, 0) > ttl):
-            self.d[key] = fn()
-            ts[key] = time.time()
+        if self.stale(key, ttl):
+            val = fn()  # an exception leaves the old entry and its timestamp untouched
+            self.d[key] = val
+            self.d.setdefault("_ts", {})[key] = time.time()
             if not self.defer:
                 self.save()
         return self.d[key]
+
+    def stale(self, fullkey: str, ttl: float | None = None) -> bool:
+        """True when the (already version-prefixed) key is missing or older than the limit in force: max_age if
+        set, else never when permanent, else ttl. An entry without a timestamp is stale under a finite limit.
+        Full-text ('x:') entries never expire unless max_age is set."""
+        if fullkey not in self.d:
+            return True
+        limit = self.max_age
+        if limit is None:
+            limit = None if (self.permanent or fullkey.startswith("x:")) else ttl
+        if limit is None:
+            return False
+        ts = self.d.get("_ts", {}).get(fullkey)
+        return ts is None or time.time() - ts >= limit
 
     defer = False  # True: caller batches writes and calls save() itself
 
