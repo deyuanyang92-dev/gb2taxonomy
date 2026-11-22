@@ -278,6 +278,24 @@ def _fetch_batch(ids: list[str], header_only: bool = False) -> tuple[list[str], 
     return ids, None
 
 
+def fetch_genbank_text(ids: list[str]) -> str:
+    """GenBank flat-file text (full records) for accession.versions; raises RuntimeError when a batch cannot be
+    fetched, naming the ids. Ids that do not exist make a batch fail: resolve them first (resolve_accessions)."""
+    ids = list(dict.fromkeys(ids))
+    _, txt = _fetch_batch(ids)
+    if txt is not None:
+        return txt
+    if len(ids) == 1:
+        raise RuntimeError(f"NCBI efetch failed for {ids[0]}")
+    parts, bad = [], []
+    for i in ids:  # one bad id or a flaky connection should cost one record, not the batch
+        _, t = _fetch_batch([i])
+        (parts if t is not None else bad).append(t or i)
+    if bad:
+        raise RuntimeError("NCBI efetch failed for " + ", ".join(bad))
+    return "".join(parts)
+
+
 SUMMARY_COLUMNS = ["accession", "length", "create_date", "update_date", "taxid", "title"]
 
 

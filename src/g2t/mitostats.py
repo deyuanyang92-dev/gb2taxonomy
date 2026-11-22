@@ -336,6 +336,17 @@ def _records(files: list[Path]) -> Iterator[Any]:
                 yield from SeqIO.parse(fh, "genbank")
 
 
+def _records_from_text(text: str) -> Iterator[Any]:
+    import io
+    import warnings
+
+    from Bio import BiopythonParserWarning, SeqIO
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", BiopythonParserWarning)
+        yield from SeqIO.parse(io.StringIO(text), "genbank")
+
+
 def _record_row(rec: Any, summary: dict[str, str]) -> dict[str, Any]:
     from g2t._extract.parse import extract_assembly_from_record
 
@@ -398,19 +409,17 @@ def _record_row(rec: Any, summary: dict[str, str]) -> dict[str, Any]:
     }
 
 
-def build_table(paths: Iterable[str | Path], lineage: dict[str, dict[str, str]] | None = None,
-                cache_path: Path | None = None) -> pd.DataFrame:
-    files = _gb_files(paths)
-    if not files:
-        raise FileNotFoundError(f"no GenBank files in {list(paths)}")
-    summ = _summaries(files)
+def table_from_records(recs: Iterable[Any], summaries: dict[str, dict[str, str]],
+                       lineage: dict[str, dict[str, str]] | None = None,
+                       cache_path: Path | None = None) -> pd.DataFrame:
+    """The mitostats table of parsed GenBank records (first occurrence of an accession.version wins)."""
     seen: set[str] = set()
     rows = []
-    for rec in _records(files):
+    for rec in recs:
         if rec.id in seen:
             continue
         seen.add(rec.id)
-        rows.append(_record_row(rec, summ.get(rec.id, {})))
+        rows.append(_record_row(rec, summaries.get(rec.id, {})))
     t = pd.DataFrame(rows)
     lin = lineage if lineage is not None else fetch_lineage(t["taxid"].astype(str), cache_path)
     for r in RANKS:
@@ -419,6 +428,21 @@ def build_table(paths: Iterable[str | Path], lineage: dict[str, dict[str, str]] 
     for c in ("pub_year", "submit_year", "length"):
         t[c] = t[c].astype("Int64")
     return t
+
+
+def build_table(paths: Iterable[str | Path], lineage: dict[str, dict[str, str]] | None = None,
+                cache_path: Path | None = None) -> pd.DataFrame:
+    files = _gb_files(paths)
+    if not files:
+        raise FileNotFoundError(f"no GenBank files in {list(paths)}")
+    return table_from_records(_records(files), _summaries(files), lineage, cache_path)
+
+
+def build_table_from_text(text: str, lineage: dict[str, dict[str, str]] | None = None,
+                          cache_path: Path | None = None) -> pd.DataFrame:
+    """Same table from GenBank flat-file text (e.g. an efetch result); no summary.tsv, so length and dates come
+    from the record itself."""
+    return table_from_records(_records_from_text(text), {}, lineage, cache_path)
 
 
 # ------------------------------------------------------------------ summaries
