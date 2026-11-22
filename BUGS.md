@@ -295,3 +295,9 @@ ete3 3.1.3 的 `get_rank()` / `get_taxid_translator()` 在 SQL 中用双引号�
 - **未验证：** 那 1145 条里有多少在 NCBI SRA 有（ENA 未镜像）。
 - **核对做法：** 从 `sra_runs.csv` 中 `note="no run found in ENA"` 的登录号固定种子抽 30 条，用 NCBI esearch（db=sra，BioSample 号）查，统计补回数。补回很少 → 只用 ENA，在文档注明；较多 → 加 NCBI 后备，只查 ENA 没找到的，沿用 litmethods.Cache。
 - **状态：** 未做（2026-11-22 登记）。
+
+## g2t-genome：同一 GCA 重复（已修，2026-11-23）
+- **现象：** `genome_assemblies.csv` 有 637 行完全重复；`methods_final.csv` 有 394 条记录的 `genome_assembly` 同一格里重复同一个 GCA（如 OZ504400.2）。
+- **原因：** `genomeasm._ena_batch` 对 ENA 返回的 GCA 不去重（同一 BioSample 的同一 GCA 会返回多行），旧缓存里也存了重复列表。
+- **修复：** `_ena_batch` 追加前去重；`build` 读缓存时也用 `dict.fromkeys` 去重，旧缓存不用重跑。测试 `test_duplicate_gca_from_ena_is_collapsed`。
+- **验证：** 用旧缓存重新生成：行数 11578 → 10940，重复 0。`stats_2026-11-22/` 里的现有 CSV 尚未用新代码重写（需重跑 g2t-genome 和 methodmerge，缓存命中约 1 秒）。

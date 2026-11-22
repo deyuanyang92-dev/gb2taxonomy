@@ -35,7 +35,7 @@ def _ena_batch(smps: list[str]) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {s: [] for s in smps}
     for line in _get(url).decode().splitlines()[1:]:
         gca, _, smp = line.strip().partition("\t")
-        if gca.startswith("GC") and smp in out:
+        if gca.startswith("GC") and smp in out and gca not in out[smp]:
             out[smp].append(gca)
     return out
 
@@ -95,7 +95,8 @@ def build(table: str | pd.DataFrame, cache: Cache, limit: int = 0, workers: int 
     _fill(cache, "gi", gcas, 20, _ncbi_batch, workers)
     rows: list[dict[str, str]] = []
     for _, r in t.iterrows():
-        gl = [g for s in r["biosample"].split("; ") if s for g in cache.d.get(f"{CACHE_VERSION}:ga:{s}", [])]
+        gl = list(dict.fromkeys(  # ENA repeats a GCA; older caches hold the repeats
+            g for s in r["biosample"].split("; ") if s for g in cache.d.get(f"{CACHE_VERSION}:ga:{s}", [])))
         base = {"accession": r["accession"], "organism": r.get("organism", ""), "biosample": r["biosample"]}
         if not gl:
             rows.append({**base, "note": "no genome assembly for this BioSample in ENA"})

@@ -27,3 +27,17 @@ def test_batched_cached_lookup(tmp_path, monkeypatch):
     assert "no genome assembly" in r.set_index("accession").loc["C.1", "note"]
     genomeasm.build(t, Cache(tmp_path / "c.json"))
     assert len(calls) == 2  # second run is served from the cache
+
+
+def test_duplicate_gca_from_ena_is_collapsed(tmp_path, monkeypatch):
+    def fake_get(url, retries=4):
+        if "ena" in url:
+            return b"accession\tsample_accession\nGCA_1\tS1\nGCA_1\tS1\n"
+        return json.dumps({"reports": [{"accession": "GCA_1.1", "assembly_info": {}}]}).encode()
+
+    monkeypatch.setattr(genomeasm, "_get", fake_get)
+    assert genomeasm._ena_batch(["S1"]) == {"S1": ["GCA_1"]}
+    t = pd.DataFrame({"accession": ["A.1"], "biosample": ["S1"], "organism": ["x"]})
+    cache = Cache(tmp_path / "c.json")
+    cache.d[f"{genomeasm.CACHE_VERSION}:ga:S1"] = ["GCA_1", "GCA_1"]  # a cache written before the fix
+    assert len(genomeasm.build(t, cache)) == 1
