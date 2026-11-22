@@ -557,3 +557,14 @@ g2t-lookup stats                     # what the library holds and from which fil
 ```
 
 A bare accession answers with the highest stored version and says so; `OZ1.1` when only `.2` is stored reports "version not in library". "paper search: not done" differs from "paper search: done, none found". `--db` / `G2T_LOOKUP_DB` move the library; `--strict` exits 1 if anything is not found.
+
+### Fetching what the library lacks (--fetch / --refresh)
+
+```bash
+g2t-lookup --fetch OZ504400.2 LR632920.1   # only what is missing (NCBI + ENA + Europe PMC); stored, then answered
+g2t-lookup --refresh OZ504400              # refetch everything asked (a bare accession gets the current version, e.g. .2; .1 stays)
+g2t-lookup --refresh --max-age 30 ACC      # refetch cache entries older than 30 days (default: the cache never expires)
+```
+
+When a layer (GenBank / SRA / genome / literature) fails, or returns nothing while the library holds real rows, that layer does not replace stored data; stderr lists `incomplete` / `kept stored`. The fetched CSVs are kept in `<library dir>/fetched/<time>-<pid>/` (replay with `g2t-lookup ingest`), the cache in `<library dir>/fetch/`. Only one fetch runs at a time (`--lock-timeout` seconds). `retrieved:` in the text output is the GenBank record's retrieval time only; other layers come from the cache and their time is not recorded.
+

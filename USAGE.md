@@ -540,4 +540,14 @@ g2t-lookup --by run ERR17174495      # 反查：run / biosample / gca / pmid
 g2t-lookup stats                     # 库里有什么、来自哪些文件
 ```
 
+### 库里没有时联网取（--fetch / --refresh）
+
+```bash
+g2t-lookup --fetch OZ504400.2 LR632920.1   # 库里没有的才取（NCBI + ENA + Europe PMC），入库后回答
+g2t-lookup --refresh OZ504400              # 所问的全部重取（裸登录号会取到当前最新版本，如 .2，旧版 .1 保留）
+g2t-lookup --refresh --max-age 30 ACC      # 只重取 30 天前的缓存（默认缓存永不过期）
+```
+
+某一层（GenBank / SRA / 基因组 / 论文）失败，或返回空而库里已有真实数据，该层不覆盖已存数据，并在 stderr 列出 `incomplete` / `kept stored`。取回的 CSV 在 `<库目录>/fetched/<时间>-<pid>/`，缓存在 `<库目录>/fetch/`。同一时间只允许一个 fetch（`--lock-timeout` 秒）。文本输出的 `retrieved:` 只记 GenBank 记录的取回时间，其他层来自缓存、时间不记录。
+
 不带版本取最高版本并写明；`OZ1.1` 而库里只有 `.2` 时报「版本不在库中」。`论文检索：未做` 与 `论文检索：已做，无结果` 是两回事。`--db` 或 `G2T_LOOKUP_DB` 改库位置；`--strict` 有未找到则退出码 1。

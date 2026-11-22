@@ -118,7 +118,7 @@ def _add_source(con, kind: str, path: Path, rows: int) -> int:
         "INSERT INTO sources(kind,path,mtime,ingested_at,rows) VALUES(?,?,?,?,?)",
         (kind, str(path), path.stat().st_mtime, time.strftime("%Y-%m-%dT%H:%M:%S"), rows),
     )
-    return cur.lastrowid
+    return int(cur.lastrowid or 0)
 
 
 def _stored_mtime(con, table: str, acc: str, ver: str) -> float | None:
@@ -126,7 +126,7 @@ def _stored_mtime(con, table: str, acc: str, ver: str) -> float | None:
         f"SELECT max(s.mtime) FROM {table} t JOIN sources s ON s.id=t.source_id WHERE t.accession=? AND t.version=?",
         (acc, ver),
     ).fetchone()
-    return r[0]
+    return None if r is None or r[0] is None else float(r[0])
 
 
 def _blocked(con, table, acc, ver, mtime, force, report) -> bool:
@@ -351,7 +351,7 @@ def _paper_status(r: Result) -> str:
 
 
 def _full_acc(r: Result) -> str:
-    return r.record["accession"] + (f".{r.record['version']}" if r.record["version"] else "")
+    return str(r.record["accession"] + (f".{r.record['version']}" if r.record["version"] else ""))
 
 
 def format_text(r: Result) -> str:
@@ -372,6 +372,8 @@ def format_text(r: Result) -> str:
     lines.append(f"  runs ({len(runs)}): " + "; ".join(x["id"] for x in runs[:5]) + (" ..." if len(runs) > 5 else ""))
     lines.append(f"  papers ({len(pap)}): " + "; ".join(p["id"] for p in pap))
     lines.append(f"  {_paper_status(r)}")
+    if rec.get("fetched_at"):
+        lines.append(f"  retrieved: GenBank record {rec['fetched_at']} (other layers: from cache, time not recorded)")
     return "\n".join(lines)
 
 
@@ -434,7 +436,7 @@ def format_tsv(results: list[Result], long: bool = False) -> str:
                 rec.get("seq_category", ""),
                 rec.get("assembler", ""),
                 rec.get("assembler_source", ""),
-                len(runs),
+                str(len(runs)),
                 "; ".join(x["id"] for x in runs[:3]),
                 "; ".join(g["id"] for g in _real(r.genomes)),
                 "; ".join(p["id"] for p in _real(r.papers)),
@@ -466,6 +468,15 @@ def _stats(con) -> str:
     return "\n".join(lines)
 
 
+def _report_fetch(rep) -> None:
+    print(f"fetched: stored {len(rep.stored)}, not found at NCBI {len(rep.not_found)}, "
+          f"incomplete {len(rep.failed)}" + (f" (files: {rep.out_dir})" if rep.out_dir else ""), file=sys.stderr)
+    for acc, why in rep.failed.items():
+        print(f"  incomplete {acc}: " + "; ".join(why) + " (stored data kept)", file=sys.stderr)
+    for acc, layers in rep.kept_old.items():
+        print(f"  kept stored {', '.join(layers)} of {acc}", file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     ap = argparse.ArgumentParser(
@@ -484,6 +495,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--by", default="accession", choices=["accession", "run", "biosample", "gca", "pmid"])
     ap.add_argument("--strict", action="store_true", help="exit 1 if any query is not found")
     ap.add_argument("--force", action="store_true", help="ingest: overwrite newer stored data")
+    ap.add_argument("--fetch", action="store_true",
+                    help="download from NCBI / ENA / Europe PMC what the library does not have yet, then answer")
+    ap.add_argument("--refresh", action="store_true",
+                    help="fetch every queried accession again (a failed layer never replaces stored data); "
+                    "implies --fetch")
+    ap.add_argument("--max-age", type=float, metavar="DAYS",
+                    help="fetch: cache entries older than DAYS are refetched (default: cache never expires)")
+    ap.add_argument("--lock-timeout", type=float, default=600.0, metavar="SEC",
+                    help="fetch: seconds to wait for another running --fetch (default 600)")
     a = ap.parse_args(argv)
     try:
         con = connect(db_path(a.db))
@@ -515,6 +535,23 @@ def main(argv: list[str] | None = None) -> int:
             ap.print_help()
             return 2
         res = get(con, queries, by=a.by)
+        if (a.fetch or a.refresh) and a.by == "accession":
+            todo = queries if a.refresh else [r.query for r in res if not r.found]
+            if todo:
+                from g2t import lookup_fetch  # lazy: the query path stays network-free
+
+                try:
+                    frep = lookup_fetch.fetch(con, db_path(a.db), todo, refresh=a.refresh,
+                                              max_age=None if a.max_age is None else a.max_age * 86400,
+                                              lock_timeout=a.lock_timeout)
+                except (TimeoutError, OSError) as exc:
+                    print(f"g2t-lookup: fetch failed: {exc}", file=sys.stderr)
+                    return 2
+                _report_fetch(frep)
+                res = get(con, queries, by=a.by)
+        elif a.fetch or a.refresh:
+            print("g2t-lookup: --fetch / --refresh work with --by accession only", file=sys.stderr)
+            return 2
         fmt = a.format or ("text" if len(queries) == 1 and a.by == "accession" else "tsv")
         if fmt == "text":
             print("\n\n".join(format_text(r) for r in res))

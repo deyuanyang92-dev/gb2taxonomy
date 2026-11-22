@@ -11,6 +11,7 @@ manifest.json, changes.tsv.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import gzip
 import hashlib
 import json
@@ -139,7 +140,7 @@ def _call(fn: Callable, parse: bool, retries: int = 10, **kw):
             h.close()
             return out
         except Exception as e:  # noqa: BLE001 - urllib/http/parse errors
-            if i == retries - 1:
+            if i == retries - 1 or str(e).startswith("Invalid uid"):  # a bad id never becomes good: no retries
                 raise
             wait = min(2**i * 2, 120)
             print(f"   retry {i + 1}/{retries - 1} ({type(e).__name__}: {str(e)[:80]}) in {wait}s", file=sys.stderr)
@@ -307,7 +308,17 @@ def _esummary(ids: list[str], batch: int, delay: float, workers: int = 1) -> tup
     parts = [ids[i : i + batch] for i in range(0, len(ids), batch)]
 
     def fetch(part: list[str]) -> list[Any]:
-        return list(_call(Entrez.esummary, True, db="nuccore", id=",".join(part)))
+        try:
+            return list(_call(Entrez.esummary, True, db="nuccore", id=",".join(part)))
+        except RuntimeError as e:
+            if len(part) == 1 or not str(e).startswith("Invalid uid"):
+                raise
+            # one unknown accession fails the whole request: ask one by one, so only it is reported missing
+            docs: list[Any] = []
+            for i in part:
+                with contextlib.suppress(RuntimeError):
+                    docs += list(_call(Entrez.esummary, True, db="nuccore", id=i))
+            return docs
 
     docs: list[Any] = []
     missing = 0

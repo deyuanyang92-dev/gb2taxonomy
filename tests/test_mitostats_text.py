@@ -3,7 +3,8 @@
 import pandas as pd
 import pytest
 
-from g2t import download, mitostats as ms
+from g2t import download
+from g2t import mitostats as ms
 from tests.test_mitostats import REC
 
 LIN = {"6346": {"phylum": "Annelida", "class": "Polychaeta", "order": "Phyllodocida",

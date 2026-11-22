@@ -2,6 +2,9 @@
 
 ## 未发布
 
+- **`g2t-lookup --fetch / --refresh / --max-age DAYS`（第二步，联网）：** 库里没有的登录号，`--fetch` 现场从 NCBI（GenBank 记录）、ENA（SRA run、同 BioSample 核基因组）、Europe PMC（论文）取回并入库，再回答；`--refresh` 重取所问的全部登录号。缓存在 `<库目录>/fetch/`，**默认永不过期**，`--max-age` 才限时。保证：任何一层失败或查到空结果而库里已有真实数据时，该层不被替换（报告 `incomplete` / `kept stored`），旧的平台、组装软件列也保留；整个 fetch 用文件锁互斥（`--lock-timeout`）；每次取回的 CSV 存在 `<库目录>/fetched/<UTC时间>-<pid>/`，可用 `g2t-lookup ingest` 重放；GenBank 记录取回时间写入 `fetched_at`，文本输出多一行 `retrieved:`。`g2t-lookup` 的查询路径仍不联网（`--fetch` 才惰性导入联网模块）。
+  配套修改：`litmethods.Cache` 支持 `max_age` / `permanent`，`lookup()` 从 `run()` 拆出（golden 测试证明输出不变）；`mitostats.build_table_from_text`、`download.fetch_genbank_text`；`methodmerge` 容忍只含占位行的层；`download._call` 对 `Invalid uid` 不再重试，`resolve_accessions` 遇未知登录号改为逐个查询（此前同批的有效登录号也会被判成"未找到"，并白等约 8 分钟）。
+
 - 新命令 `g2t-lookup`：把 g2t 结果目录（mitostats / methods_final / sra_runs / genome_assemblies / litmethods）导入本地库 `~/.cache/g2t/lookup.sqlite`（`--db` 或环境变量 `G2T_LOOKUP_DB` 可改），之后按登录号秒查：SRA run、平台、组装软件及来源、同 BioSample 核基因组、论文证据。`g2t-lookup ingest DIR` 导入；`g2t-lookup ACC` 一个登录号输出文本，多个或 `-f 列表` 输出 TSV（`--long` 每个 run/基因组/论文一行，`--format json`）；`--by run|biosample|gca|pmid` 反查；`stats` 看库内容；`--strict` 有未找到则退出码 1。身份是（登录号，版本）：不带版本取最高版本并写明，`OZ1.1` 而库里只有 `.2` 时报「版本不在库中」。多 run / 多基因组 / 共用 run 都按一对多存，整组替换；空标识行标 placeholder（「查过没结果」）不计数；旧目录不会覆盖新数据（`--force` 例外）；WAL + 事务，两个进程同时导入安全。本版只读 CSV，不联网。
 
 - 新命令 `g2t-methods`：把 GenBank 记录、SRA run（`g2t-sra`）、论文（`g2t-litmethods`）三处的测序平台与组装软件合并成 `methods_final.csv`，每个值带来源（GenBank 记录 > SRA > 论文；只是被引用的论文不采信）。EBP 线粒体 6309 条：平台已知 5102，组装软件已知 4514（记录 4506 + 论文 8）。`--genome` 另加 `genome_assembly / genome_method / genome_seq_tech` 三列，仅作背景，不写入 `assembler`。
