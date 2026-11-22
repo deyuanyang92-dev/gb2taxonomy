@@ -48,3 +48,11 @@ def test_merge_tolerates_placeholder_only_layers():
     genome = pd.DataFrame([{"accession": "A1.1", "note": "no genome assembly for this BioSample in ENA"}])
     out = mm.merge(stats, sra, lit, genome)
     assert list(out.accession) == ["A1.1"]
+
+
+def test_merge_accepts_nullable_int_columns():
+    """mitostats.build_table_from_text yields Int64 columns; fillna('') used to raise TypeError (real-data bug)."""
+    stats = pd.DataFrame({"accession": ["A1"], "organism": ["Sp a"], "seq_platforms": [""], "seq_category": [""],
+                          "assemblers": [""], "assembler_group": [""], "length": pd.array([None], dtype="Int64")})
+    out = merge(stats)
+    assert out.loc[0, "accession"] == "A1"

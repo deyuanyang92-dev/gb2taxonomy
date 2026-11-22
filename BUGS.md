@@ -10,6 +10,14 @@
 **原因**: NCBI 对批内任一未知 id 整批报错，而重试对此类确定性错误无意义。
 **修复**: `_call` 遇 `Invalid uid` 立即抛出；`_esummary.fetch` 多 id 批次失败时退回逐个查询（有测试）。
 
+**运行错误 2**: 真实数据 `--fetch` 在合并阶段抛 `TypeError: Invalid value '' for dtype Int64`（模拟数据的测试没发现）。
+**原因**: `mitostats.build_table_from_text` 产生可空 Int64 列，`methodmerge.merge` 的 `stats.fillna("")` 不接受。
+**修复**: `merge` 先 `astype(object)`；加回归测试 `test_merge_accepts_nullable_int_columns`。
+
+**说明（不是 bug）**: 热门登录号（如小鼠线粒体基因组 NC_005089）被大量论文引用，Europe PMC 翻页（每页 6–23 秒，最多 MAX_HITS=100）加取全文会跑很久，表现像卡死。
+
+**真实数据验证**: OZ504400.2、LR632920.1 入库，ZZ999999 报 not found（数秒）；`--refresh` 更新 `fetched_at`；代理不通时 `--refresh` 报 incomplete 且已存数据完好。
+
 **已知限制**:
 - `--refresh` 时 ENA 返回的缓存空列表 `[]` 可能与其他登录号共用同一缓存键。
 - 全文解析出错计作"全文失败"，该登录号的方法列保守保留旧值。

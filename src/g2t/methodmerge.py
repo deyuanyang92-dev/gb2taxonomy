@@ -18,7 +18,7 @@ _NONE = {"", "Unknown", "No assembly info in record", ms.NOT_STATED}
 
 def merge(stats: pd.DataFrame, sra: pd.DataFrame | None = None, lit: pd.DataFrame | None = None,
           genome: pd.DataFrame | None = None) -> pd.DataFrame:
-    s = stats.fillna("")
+    s = stats.astype(object).where(stats.notna(), "")  # object: nullable Int64 columns reject ""
     out = s[["accession", "organism"]].copy()
     out["platform"] = s["seq_platforms"]
     out["seq_category"] = s["seq_category"].where(s["seq_category"] != "Unknown", "")
