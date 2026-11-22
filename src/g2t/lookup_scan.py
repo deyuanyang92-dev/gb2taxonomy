@@ -202,8 +202,8 @@ def scan(con: sqlite3.Connection, accessions: list[str], max_age: float | None =
     return pd.DataFrame(got, columns=cols).fillna(""), failed
 
 
-FAMILY_EXTRA = ["Sequencing Technology", "Assembly Method", "assembly_steps", "Genome Coverage", "BioProject", "BioSample",
-                "SRA", "published_journal", "pmids"]
+FAMILY_EXTRA = ["Sequencing Technology", "Assembly Method", "assembly_steps", "Genome Coverage", "BioProject",
+                "BioSample", "SRA", "published_journal", "pmids"]
 
 
 def add_header_columns(con: sqlite3.Connection, tab: pd.DataFrame, max_age: float | None = None,
