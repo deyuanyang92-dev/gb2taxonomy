@@ -307,3 +307,27 @@ def test_cli_stats_reports_counts_and_sources(tmp_path, capsys):
     assert lk.main(["stats", "--db", db]) == 0
     out = capsys.readouterr().out
     assert "records" in out and "sra_runs.csv" in out
+
+
+# ---- final-review fixes
+def test_partial_newer_dir_keeps_stored_record_fields(con, tmp_path):
+    a = make_dir(tmp_path / "a")
+    lk.ingest(con, a)
+    c = tmp_path / "c"
+    make_dir(c)
+    (c / "methods_final.csv").unlink()
+    import os
+
+    os.utime(c / "ms" / "mitostats.csv", (9e9, 9e9))
+    lk.ingest(con, c)
+    r = lk.get(con, ["OZ1.1"])[0]
+    assert r.record["assembler"] == "hifiasm"
+
+
+def test_runs_only_accession_is_found_by_accession(con, tmp_path):
+    d = tmp_path / "d"
+    d.mkdir()
+    _write(d / "sra_runs.csv", ["accession", "run", "biosample"], [["MN1.1", "SRR9", "B"]])
+    lk.ingest(con, d)
+    r = lk.get(con, ["MN1.1"])[0]
+    assert r.found and len(r.runs) == 1

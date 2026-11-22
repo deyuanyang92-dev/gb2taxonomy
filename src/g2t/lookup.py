@@ -172,6 +172,10 @@ def _ingest_records(con, root, force, report) -> None:
     for (acc, ver), data in merged.items():
         if _blocked(con, "records", acc, ver, mtime, force, report):
             continue
+        if mp is None or fp is None:  # one layer missing: keep the stored fields of the other
+            old = con.execute("SELECT data FROM records WHERE accession=? AND version=?", (acc, ver)).fetchone()
+            if old:
+                data = {**json.loads(old[0]), **data}
         con.execute(
             "INSERT OR REPLACE INTO records(accession,version,data,source_id) VALUES(?,?,?,?)",
             (acc, ver, json.dumps(data, ensure_ascii=False), sid),
@@ -283,7 +287,10 @@ def _build(con, query: str, acc: str, ver: str) -> Result:
 
 
 def _versions(con, acc: str) -> list[str]:
-    return sorted({r[0] for r in con.execute("SELECT version FROM records WHERE accession=?", (acc,))}, key=_vkey)
+    vs: set[str] = set()
+    for t in ("records", "runs", "genomes", "papers"):
+        vs.update(r[0] for r in con.execute(f"SELECT DISTINCT version FROM {t} WHERE accession=?", (acc,)))
+    return sorted(vs, key=_vkey)
 
 
 def _reverse(con, key: str, by: str) -> list[tuple[str, str]]:
