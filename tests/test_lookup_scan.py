@@ -73,3 +73,18 @@ def test_scan_reports_unfetchable(monkeypatch):
     con = sqlite3.connect(":memory:")
     tab, failed = lookup_scan.scan(con, ["AB000001.1", "ZZ999999.1"])
     assert failed == ["ZZ999999.1"] and len(tab) == 1
+
+
+def test_add_header_columns_merges_platform_and_sra(monkeypatch):
+    import pandas as pd
+
+    from g2t import lookup_scan
+
+    hdr = pd.DataFrame({"accession": ["A.1"], "Sequencing Technology": ["Illumina"], "Assembly Method": ["SPAdes"],
+                        "SRA": ["SRR1"], "BioSample": ["SAMN1"]})
+    monkeypatch.setattr(lookup_scan, "scan", lambda *a, **k: (hdr, ["B.1"]))
+    tab = pd.DataFrame({"accession": ["A.1", "B.1"], "organism": ["x", "y"]})
+    out, failed = lookup_scan.add_header_columns(None, tab)
+    assert failed == ["B.1"]
+    assert out.loc[0, "Sequencing Technology"] == "Illumina" and out.loc[0, "SRA"] == "SRR1"
+    assert out.loc[1, "Assembly Method"] == "" and "Genome Coverage" in out.columns

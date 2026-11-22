@@ -142,3 +142,19 @@ def scan(con: sqlite3.Connection, accessions: list[str], max_age: float | None =
     cols = [c for c in LEAD if c in keys] + sorted(c for c in keys if c not in LEAD and c not in skip)
     failed += [a for a in accs if a not in have and a not in failed]
     return pd.DataFrame(got, columns=cols).fillna(""), failed
+
+
+FAMILY_EXTRA = ["Sequencing Technology", "Assembly Method", "Genome Coverage", "BioProject", "BioSample", "SRA",
+                "published_journal", "pmids"]
+
+
+def add_header_columns(con: sqlite3.Connection, tab: pd.DataFrame, max_age: float | None = None,
+                       refresh: bool = False) -> tuple[pd.DataFrame, list[str]]:
+    """Append the header-derived columns (platform, assembly, coverage, DBLINK, journal) to a --family table."""
+    hdr, failed = scan(con, list(tab["accession"]), max_age=max_age, refresh=refresh)
+    keep = ["accession"] + [c for c in FAMILY_EXTRA if c in hdr.columns]
+    out = tab.merge(hdr[keep], on="accession", how="left").fillna("")
+    for c in FAMILY_EXTRA:
+        if c not in out.columns:
+            out[c] = ""
+    return out, failed

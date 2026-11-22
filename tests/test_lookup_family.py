@@ -51,7 +51,7 @@ def test_cache_is_permanent_and_refresh_refetches(monkeypatch, tmp_path):
 
 def test_cli_prints_tsv_without_touching_library(monkeypatch, tmp_path, capsys):
     _mock(monkeypatch, [])
-    rc = lookup.main(["--db", str(tmp_path / "l.sqlite"), "--family", "Testidae"])
+    rc = lookup.main(["--db", str(tmp_path / "l.sqlite"), "--family", "Testidae", "--quick"])
     out = capsys.readouterr()
     assert rc == 0
     assert out.out.splitlines()[0].startswith("accession\torganism")

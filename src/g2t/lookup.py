@@ -507,6 +507,9 @@ def main(argv: list[str] | None = None) -> int:
                          "NCBI summaries, no GenBank download; with --fetch also fetch the full layers for them")
     ap.add_argument("--all-mito", action="store_true",
                     help="--family: include partial / single-gene mitochondrial records")
+    ap.add_argument("--quick", action="store_true",
+                    help="--family: summary columns only; skip the header scan (sequencing platform, assembly "
+                         "method, coverage, BioProject / BioSample / SRA, journal)")
     ap.add_argument("--scan", action="store_true",
                     help="header-only scan: all metadata of the records GenBank carries (source qualifiers, assembly "
                          "method, sequencing technology, BioProject/BioSample, every reference, comment) without "
@@ -548,6 +551,18 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{label}: {len(tab)} {'mitochondrial records' if a.all_mito else 'complete mitogenomes'}",
                   file=sys.stderr)
             if not (a.fetch or a.refresh or a.scan):
+                if not a.quick:
+                    from g2t import lookup_scan
+
+                    try:
+                        tab, failed = lookup_scan.add_header_columns(
+                            con, tab, max_age=None if a.max_age is None else a.max_age * 86400, refresh=False)
+                    except (RuntimeError, OSError) as exc:
+                        print(f"g2t-lookup: header scan failed ({exc}); use --quick for the summary table only",
+                              file=sys.stderr)
+                        return 2
+                    if failed:
+                        print(f"no header for ({len(failed)}): " + ", ".join(failed), file=sys.stderr)
                 print(tab.to_csv(sep="\t", index=False), end="")
                 return 0
             queries = list(tab["accession"])

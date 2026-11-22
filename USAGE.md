@@ -535,7 +535,8 @@ MIT License
 ```bash
 g2t-lookup ingest OUT/stats          # 把结果目录导入 ~/.cache/g2t/lookup.sqlite（可重复，旧目录不覆盖新数据，--force 例外）
 g2t-lookup OZ483740.1                # 一个登录号：文本（版本、平台、组装软件及来源、核基因组、run、论文）
-g2t-lookup --family Nereididae       # 只给科名：列出该科完整线粒体基因组的登录号和元数据（不下载 gb，几秒到十几秒）
+g2t-lookup --family Nereididae       # 只给科名：列出该科完整线粒体基因组的登录号和元数据，含测序平台、组装方法、覆盖度、BioProject/BioSample/SRA、期刊（不下载 gb；再加一次记录头扫描，已入库的不重取）
+g2t-lookup --family Nereididae --quick   # 只要 esummary 的基础列，不扫记录头（最快）
 g2t-lookup --family Nereididae --all-mito   # 含片段 / 单基因记录
 g2t-lookup --family Nereididae --scan       # 快速扫描：只取 GenBank 记录头（无序列），得到测序平台、组装方法、期刊/PMID、BioProject/BioSample、全部 source 限定符、参考文献、注释等；也可给登录号 -f accessions.txt --scan；入库，再查不联网
 g2t-lookup --family Nereididae --fetch      # 再把这些登录号的 SRA / 论文 / 同标本基因组也补进库
