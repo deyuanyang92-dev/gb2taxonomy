@@ -115,10 +115,21 @@ def reset() -> None:
     _SOURCES.clear()
 
 
+TLS12_HOSTS = ("ddbj.nig.ac.jp",)  # TLS 1.3 handshake hangs with OpenSSL >= 3.5 (measured 2026-11-23); 1.2 takes 0.2 s
+
+
+def _tls12_context() -> ssl.SSLContext:
+    ctx = ssl.create_default_context()
+    ctx.maximum_version = ssl.TLSVersion.TLSv1_2
+    return ctx
+
+
 def _urlopen(req: urllib.request.Request, proxy: str, timeout: float) -> bytes:
     """The one place that touches the network (tests replace it)."""
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({})) if proxy == "direct" \
-        else urllib.request.build_opener()
+    handlers: list[Any] = [urllib.request.ProxyHandler({})] if proxy == "direct" else []
+    if (urllib.parse.urlsplit(req.full_url).hostname or "").endswith(TLS12_HOSTS):
+        handlers.append(urllib.request.HTTPSHandler(context=_tls12_context()))
+    opener = urllib.request.build_opener(*handlers)
     with opener.open(req, timeout=timeout) as r:
         data: bytes = r.read()
     return data
@@ -127,8 +138,6 @@ def _urlopen(req: urllib.request.Request, proxy: str, timeout: float) -> bytes:
 def request(name: str, url: str, data: dict[str, str] | None = None, timeout: float = 60.0,
             headers: dict[str, str] | None = None) -> bytes:
     """GET (data None) or form POST through source ``name`` (rate limit, proxy policy, retries, breaker)."""
-    import urllib.parse
-
     src = get(name)
     body = urllib.parse.urlencode(data).encode() if data is not None else None
     req = urllib.request.Request(url, data=body, headers=headers or {})

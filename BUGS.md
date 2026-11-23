@@ -338,3 +338,10 @@ ete3 3.1.3 的 `get_rank()` / `get_taxid_translator()` 在 SQL 中用双引号�
 - **原因：** `genomeasm._ena_batch` 对 ENA 返回的 GCA 不去重（同一 BioSample 的同一 GCA 会返回多行），旧缓存里也存了重复列表。
 - **修复：** `_ena_batch` 追加前去重；`build` 读缓存时也用 `dict.fromkeys` 去重，旧缓存不用重跑。测试 `test_duplicate_gca_from_ena_is_collapsed`。
 - **验证：** 用旧缓存重新生成：行数 11578 → 10940，重复 0。`stats_2026-11-22/` 里的现有 CSV 尚未用新代码重写（需重跑 g2t-genome 和 methodmerge，缓存命中约 1 秒）。
+
+## DDBJ getentry：OpenSSL ≥ 3.5 的 Python 握手卡死（已修，2026-11-23）
+- **现象：** `g2t-lookup --scan --source ddbj` 在 py310 / apw 等 conda 环境（OpenSSL 3.5 / 3.6）下卡在 `getentry.ddbj.nig.ac.jp` 的 TLS 握手（`handshake operation timed out`），curl 与 OpenSSL 1.1 的 Python 3.8 正常；pip 也在同环境报 `SSLEOFError`。
+- **原因：** 新 OpenSSL 默认的 TLS 1.3 ClientHello 与该主机（或途中设备）不兼容；把 `maximum_version` 限为 TLS 1.2 后 0.2 s 完成。
+- **修复：** `netsrc._urlopen` 对 `TLS12_HOSTS`（`ddbj.nig.ac.jp`）使用限定 TLS 1.2 的 SSLContext。
+- **验证：** 18 条真实记录（13 条 ENA 已确认有 SRR、5 条没有）`--scan --source ddbj`，SRA 列与 ENA 18/18 一致，7 s；tests/test_netsrc.py 16 通过。
+- **未做：** TLS 1.2 上限没有专门的单元测试；ENA / NCBI 在新 OpenSSL 下未复测。
