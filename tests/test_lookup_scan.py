@@ -1,7 +1,7 @@
 """g2t-lookup --scan: header-only GenBank metadata, offline (network mocked)."""
 import sqlite3
 
-from g2t import lookup_family, lookup_scan
+from g2t import lookup_family, lookup_scan, netsrc
 
 GB = """LOCUS       AB000001                   1 bp    DNA     linear   INV 01-JAN-2020
 DEFINITION  Foo bar mitochondrion, complete genome.
@@ -39,7 +39,19 @@ ORIGIN
 """
 
 
+def _no_other_sources(monkeypatch):
+    """ENA / DDBJ answer 'absent' (so NCBI + esummary give the record, as in the NCBI-only scan); nothing sleeps."""
+    from g2t import ddbj_meta, ena_meta
+
+    netsrc.reset()
+    monkeypatch.setattr(ddbj_meta, "fetch_text", lambda ids: ([], []))
+    monkeypatch.setattr(netsrc.time, "sleep", lambda s: None)
+    monkeypatch.setattr(ena_meta, "fetch_meta", lambda accs: ({}, dict.fromkeys(accs, "absent")))
+    monkeypatch.setattr(ena_meta, "read_runs", lambda ids, by="sample": ({}, set()))
+
+
 def _mock(monkeypatch, calls):
+    _no_other_sources(monkeypatch)
     def efetch(ids, header_only=False):
         calls.append(list(ids))
         return GB

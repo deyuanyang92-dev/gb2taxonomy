@@ -514,9 +514,17 @@ def main(argv: list[str] | None = None) -> int:
                     help="header-only scan: all metadata of the records GenBank carries (source qualifiers, assembly "
                          "method, sequencing technology, BioProject/BioSample, every reference, comment) without "
                          "downloading sequences; accessions, or with --family; stored in the library")
+    ap.add_argument("--source", default="ena,ncbi,ddbj", metavar="LIST",
+                    help="--scan / --family: metadata sources in order of preference (default ena,ncbi,ddbj; core "
+                         "fields from ENA in bulk, COMMENT / references / DBLINK from the NCBI header, DDBJ only for "
+                         "records NCBI cannot deliver). 'ncbi' = the earlier NCBI-only scan. Proxy per source: "
+                         "ENA and DDBJ direct, NCBI through the proxy (env G2T_PROXY_<ENA|NCBI|DDBJ>=direct|proxy)")
     ap.add_argument("--lock-timeout", type=float, default=600.0, metavar="SEC",
                     help="fetch: seconds to wait for another running --fetch (default 600)")
     a = ap.parse_args(argv)
+    sources = tuple(x.strip().lower() for x in a.source.split(",") if x.strip())
+    if not sources or any(x not in ("ena", "ncbi", "ddbj") for x in sources):
+        ap.error("--source takes a comma list of ena, ncbi, ddbj")
     try:
         con = connect(db_path(a.db))
     except LookupError as exc:
@@ -556,7 +564,8 @@ def main(argv: list[str] | None = None) -> int:
 
                     try:
                         tab, failed = lookup_scan.add_header_columns(
-                            con, tab, max_age=None if a.max_age is None else a.max_age * 86400, refresh=False)
+                            con, tab, max_age=None if a.max_age is None else a.max_age * 86400, refresh=False,
+                            sources=sources)
                     except (RuntimeError, OSError) as exc:
                         print(f"g2t-lookup: header scan failed ({exc}); use --quick for the summary table only",
                               file=sys.stderr)
@@ -581,7 +590,7 @@ def main(argv: list[str] | None = None) -> int:
                 print("g2t-lookup: --scan works with accessions (or --family) only", file=sys.stderr)
                 return 2
             try:
-                tab, failed = lookup_scan.scan(con, queries, refresh=a.refresh,
+                tab, failed = lookup_scan.scan(con, queries, refresh=a.refresh, sources=sources,
                                                max_age=None if a.max_age is None else a.max_age * 86400)
             except (RuntimeError, OSError) as exc:
                 print(f"g2t-lookup: scan failed: {exc}", file=sys.stderr)

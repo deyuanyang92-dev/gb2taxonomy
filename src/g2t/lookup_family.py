@@ -2,8 +2,9 @@
 
 One esearch (accession list) and esummary requests (no sequences) give accession.version, organism, taxid, length,
 topology, dates and the source qualifiers NCBI summarises (isolate / country / collection_date / voucher ...).
-Default: complete mitochondrial genomes only (title says complete genome / sequence, 10-100 kb); ``all_mito`` lists
-every record of the mitochondrion filter (single genes included). Results are cached per taxid and mode in
+Default: complete mitochondrial genomes only (title says complete genome / sequence, or "genome assembly ...
+organelle" as in Earth BioGenome / DToL submissions; 10-100 kb); ``all_mito`` lists every record of the
+mitochondrion filter (single genes included). Results are cached per taxid and mode in
 ``<cache dir>/family/`` and never expire unless ``max_age`` (seconds) is given.
 """
 from __future__ import annotations
@@ -27,7 +28,9 @@ QUALIFIERS = {"isolate": "isolate", "specimen_voucher": "voucher", "country": "c
 def build_term(taxid: str, all_mito: bool = False) -> str:
     term = f"txid{taxid}[Organism:exp] AND mitochondrion[filter]"
     if not all_mito:
-        term += ' AND ("complete genome"[Title] OR "complete sequence"[Title]) AND 10000:100000[SLEN]'
+        term += ' AND ("complete genome"[Title] OR "complete sequence"[Title]'
+        term += ' OR ("genome assembly"[Title] AND organelle[Title]))'
+        term += " AND 10000:100000[SLEN]"
     return term
 
 

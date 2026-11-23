@@ -4,6 +4,19 @@
 
 ---
 
+## g2t-lookup --scan：批次失败后 1000 条用了 634 s；代理按源区别 (2026-11-23)
+
+**现象**: 1000 个登录号的 `--scan` 健康时约 40 s，网络抖动时 634 s。
+**原因**: `_fetch` 对失败的 200 条批次先整批重试 3 次（2/4/8 s），再把整批拆成 200 个单条请求，每条又各自睡 2/4/8 s；一个坏 id 或一次 TLS 中断就触发全部。
+**修复**: `netsrc.bisect_fetch`：失败批对半拆，直到单条才标记失败（一个坏 id 约 2·log2(n) ≈ 16 次请求），每批 120 s 墙钟预算，源熔断（连续 5 次失败停用 10 分钟）时剩余 id 一次性记为 failed，下次运行重试；连接/TLS 错误只在请求内 0.5–1 s 重试 3 次。
+
+**代理（实测）**: ENA 直连可用，经代理 10 次有 4 次 TLS EOF；NCBI 必须经代理，直连超时；DDBJ 直连。因此代理策略按源设置（`netsrc.DEFAULT_PROXY`，环境变量 `G2T_PROXY_<ENA|NCBI|DDBJ>=direct|proxy` 可改），不再全局统一。
+
+**ENA 注意**: includeAccessions 里混入一个 NC_/NZ_ 登录号会让整个请求 HTTP 400，须先滤掉（状态 `skipped`）；read_run 查询的 BioSample 值若是 `SAMN..;SAMN..` 必须按 `;` 拆开，否则 HTTP 500。ENA 的 country 只有国家名，丢弃 `not applicable` 日期；没有 COMMENT / 参考文献 / DBLINK-SRA，这些仍取 NCBI 记录头。
+**未实现**: SRA_level = candidate（按同种/同项目推测的候选 run）。
+
+---
+
 ## g2t-lookup --fetch：运行错误与已知限制 (2026-11-23)
 
 **运行错误 1**: 查询里混入一个不存在的登录号 (ZZ999999) 时，esummary 整批返回 `Invalid uid`，`download._call` 重试 9 次（约 8 分钟），最后同批的有效登录号也被判为"未找到"。
