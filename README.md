@@ -50,6 +50,8 @@ g2t                             # lists every command and a quick start
 
 Every command runs as `g2t <command>` (`g2t download`, `g2t run`, `g2t verify`, …) or under its old name `g2t-<command>`; `g2t <command> --help` shows its options. ete3 is not needed.
 
+To update: in the gb2taxonomy folder run `git pull`, then `pip install -e ".[report]"` again (needed for new commands, dependencies and the version number), and check with `g2t --version`. See USAGE ("Updating" / "更新安装").
+
 Requirements: Python ≥ 3.9, pandas ≥ 1.5, Biopython ≥ 1.80, openpyxl ≥ 3.0 (Excel files of step 6, `g2t-curate`, `g2t-cite`), pyyaml ≥ 6.0 (reads the bundled gene dictionary `gene_dict.yaml`, the only copy of the synonyms), pyhmmer ≥ 0.10 (step 2b; not on Windows, where step 2b is skipped). The columns Class/Order/Family/Genus come from ete3 if it works; otherwise (e.g. on Python 3.13, where ete3 cannot be imported) they are fetched once from NCBI Taxonomy by TaxonID and cached in `gb_metadata/taxonomy_cache.json`. Without network access they stay empty and a warning says so. `g2t-mitostats` figures need matplotlib, its HTML report plotly (`pip install -e ".[report]"`).
 
 ## Quick start

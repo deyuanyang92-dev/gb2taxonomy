@@ -37,6 +37,21 @@ g2t                             # 列出全部命令和快速上手示例
 
 用 `pip show g2t | grep Editable` 可以确认 `g2t` 运行的是哪个目录的代码。
 
+### 更新安装
+
+上面的 `pip install -e` 是可编辑安装：`g2t` 直接运行该目录里的代码，所以更新就是取新代码，再重装一次：
+
+```bash
+cd /mnt/p/gb2taxonomy           # 换成你的 gb2taxonomy 目录（pip show g2t | grep Editable 显示的那个）
+git pull                        # 取 GitHub 上的新版本；本地有未提交的改动时 git 会拒绝，先 git stash
+pip install -e ".[report]"      # 重新登记命令和依赖
+g2t --version                   # 确认版本号
+```
+
+只拉代码不重装，已有命令也能用新代码；但新增的命令（如新的 `g2t-xxx`）、新依赖和版本号要重跑 `pip install -e` 才生效。不确定时就重跑，重跑不会出问题。
+
+装在 conda 环境里的，先 `conda activate g2t` 再执行上面的命令。
+
 ---
 
 ## 快速开始

@@ -39,6 +39,21 @@ ete3 is not needed: Class/Order/Family/Genus are looked up in NCBI Taxonomy by T
 
 `pip show g2t | grep Editable` shows which folder `g2t` runs from.
 
+### Updating
+
+`pip install -e` is an editable install: `g2t` runs the code in that folder, so updating means fetching the new code and reinstalling once:
+
+```bash
+cd gb2taxonomy                  # the folder shown by: pip show g2t | grep Editable
+git pull                        # fetch the new version from GitHub; git refuses if you have uncommitted edits (git stash first)
+pip install -e ".[report]"      # re-registers the commands and dependencies
+g2t --version                   # check the version
+```
+
+After `git pull` alone, existing commands already run the new code; new commands (a new `g2t-xxx`), new dependencies and the version number need `pip install -e` again. When unsure, rerun it; rerunning is harmless.
+
+If g2t is in a conda environment, run `conda activate g2t` first.
+
 ## Quick start
 
 ```bash
