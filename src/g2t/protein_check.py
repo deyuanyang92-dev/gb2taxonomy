@@ -53,6 +53,7 @@ SHARED = {
     "PF03143": "ef-1?",  # GTP_EFTU_D3
     "PF03144": "ef-1?",  # GTP_EFTU_D2
 }
+MITO_GENES = {"coi", "cox2", "cox3", "cob", "nd1", "nd2", "nd3", "nd4", "nd4l", "nd5", "nd6", "atp6", "atp8"}
 MODEL_FILE = "marker_pfam.hmm.gz"
 COLUMNS = ["accession", "organism", "length", "g2t_status", "g2t_type", "protein_type", "candidates", "action",
            "hits"]
@@ -161,12 +162,15 @@ def check(recs: dict[str, tuple[str, str]], status: dict[str, str], gtype: dict[
         hs = hits.get(a, [])
         spec, cand = call(hs)
         st = status.get(b, "")
+        have = {t.strip() for t in str(gtype.get(b) or "").split(",") if t.strip()}
+        mito = {g for g in spec if g in MITO_GENES}
         if not hs:
             action = "none"
+        elif "mtgenome" not in have and (len(mito) >= 4 or (len(s) >= 10000 and len(mito) >= 3)):
+            action = "mito_genome_suspect"  # several mitochondrial genes in a record not typed as a mitogenome
         elif spec and st == "unmatched":
             action = "assign"
         elif spec and st == "assigned":
-            have = {t.strip() for t in str(gtype.get(b) or "").split(",") if t.strip()}
             action = "agree" if "mtgenome" in have or set(spec) <= have else "conflict"
         else:
             action = "candidate"  # filtered records, or shared models only
@@ -180,6 +184,7 @@ def check(recs: dict[str, tuple[str, str]], status: dict[str, str], gtype: dict[
 
 def describe(t: pd.DataFrame) -> str:
     n = t["action"].value_counts().to_dict()
-    return (f"protein check of {len(t)} untyped records: assigned {n.get('assign', 0)}, "
+    return (f"protein check of {len(t)} records: assigned {n.get('assign', 0)}, "
             f"candidates {n.get('candidate', 0)}, no protein hit {n.get('none', 0)}"
-            + (f", annotation conflicts {n['conflict']}" if n.get("conflict") else ""))
+            + (f", annotation conflicts {n['conflict']}" if n.get("conflict") else "")
+            + (f", suspected unlabeled mitogenomes {n['mito_genome_suspect']}" if n.get("mito_genome_suspect") else ""))

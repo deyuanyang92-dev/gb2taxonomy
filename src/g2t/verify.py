@@ -461,6 +461,8 @@ def verdict(g2t: list[str], seq: list[str], any_hit: bool) -> str:
             x |= {"18s", "28s", "its1-its2"}
             x.discard("18-28s")
     rg = g & (RRNA_TYPES | {"18s", "28s", "its1-its2"})
+    if "mtgenome" in g and not (g & {"12s", "16s", "18s", "28s", "its1-its2"}):
+        return "agree"  # a mitogenome holds 12S / 16S by definition
     if not rg:
         return "new" if s else ("agree" if not any_hit else "check")
     if not s:
@@ -708,7 +710,8 @@ def verify(inputs: list[str], g2t_dir: str, out_dir: str, models: list[Path] | N
     t = pd.DataFrame(rows, columns=["accession", "organism", "length", "g2t_status", "g2t_type", "sequence_type",
                                     "verdict", "regions", "strand"])
     if protein:
-        t = _protein_step(t, recs, stat, gtype, out, cpus, inputs)
+        every = {a: (o, s) for a, o, s in read_sequences(inputs, set(status["acc_base"]))}
+        t = _protein_step(t, recs, stat, gtype, out, cpus, inputs, every)
     t.to_csv(out / "verify.csv", index=False)
     rd = out / "regions"
     rd.mkdir(exist_ok=True)
@@ -718,10 +721,12 @@ def verify(inputs: list[str], g2t_dir: str, out_dir: str, models: list[Path] | N
 
 
 def _protein_step(t: pd.DataFrame, recs: dict[str, tuple[str, str]], stat: dict[str, str],
-                  gtype: dict[str, str], out: Path, cpus: int, inputs: Iterable[str | Path] = ()) -> pd.DataFrame:
+                  gtype: dict[str, str], out: Path, cpus: int, inputs: Iterable[str | Path] = (),
+                  recs_all: dict[str, tuple[str, str]] | None = None) -> pd.DataFrame:
     from g2t import protein_check as pc
 
-    todo = {a: r for a, r in recs.items() if stat.get(a.split(".")[0]) != "assigned"}
+    todo = recs_all if recs_all is not None else {
+        a: r for a, r in recs.items() if stat.get(a.split(".")[0]) != "assigned"}
     try:
         models = pc.load_models()
     except Exception as e:  # noqa: BLE001 - a broken install must not stop the rRNA check

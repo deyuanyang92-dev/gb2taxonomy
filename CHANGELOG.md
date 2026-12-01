@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- `g2t-verify` 的蛋白检查改为对**所有记录**做（原来只查 unmatched / filtered）：已分型记录核对 agree / conflict，并新增 `mito_genome_suspect`——一条记录里命中 ≥4 个不同的线粒体蛋白基因（或长度 ≥10 kb 且 ≥3 个）而 g2t 没把它标成 mtgenome，多半是题名写成单个基因的线粒体基因组。Hesionidae 2,249 条约 6 秒。mtgenome 记录不再因含 12S/16S 被判 `new`。测试 `test_mitogenome_named_as_single_gene_is_suspect`。
+
 - `g2t-verify --suggest-dict`：把序列证明了基因、但标题没被字典认出的记录（verdict 为 new）的标题写法汇总成 `dict_suggestions.csv` 与 `dict_suggestions.txt`（可直接 `g2t-classify --path_dict`，需人工确认）。新模块 `g2t/dictsuggest.py`，测试 `tests/test_dictsuggest.py`。被 g2t 过滤（如长度不足）的记录只标 check，不算字典漏。
 
 - 新命令 `g2t-methods`：把 GenBank 记录、SRA run（`g2t-sra`）、论文（`g2t-litmethods`）三处的测序平台与组装软件合并成 `methods_final.csv`，每个值带来源（GenBank 记录 > SRA > 论文；只是被引用的论文不采信）。EBP 线粒体 6309 条：平台已知 5102，组装软件已知 4514（记录 4506 + 论文 8）。`--genome` 另加 `genome_assembly / genome_method / genome_seq_tech` 三列，仅作背景，不写入 `assembler`。

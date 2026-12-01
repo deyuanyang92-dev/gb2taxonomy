@@ -55,6 +55,22 @@ def test_mitogenome_hits_agree():
     assert t.at[0, "action"] == "agree"
 
 
+def test_mitogenome_named_as_single_gene_is_suspect():
+    import unittest.mock as um
+
+    def h(p, g):
+        return {"pfam": p, "name": g, "frame": "+1", "from": 1, "to": 9, "bits": 99, "gene": g}
+
+    hits = {"M1.1": [h("PF00115", "coi"), h("PF00119", "atp6"), h("PF00510", "cox3"), h("PF00033", "cob")],
+            "M2.1": [h("PF00115", "coi"), h("PF00510", "cox3")]}
+    with um.patch.object(pc, "search", return_value=hits):
+        t = pc.check({"M1.1": ("x", "ACGT" * 30), "M2.1": ("x", "ACGT" * 30)},
+                     {"M1": "assigned", "M2": "assigned"}, {"M1": "coi", "M2": "coi"}, [])
+    r = t.set_index("accession")["action"]
+    assert r["M1.1"] == "mito_genome_suspect"
+    assert r["M2.1"] == "conflict"  # two genes: annotation conflict only
+
+
 def test_genetic_code_from_record():
     from g2t.protein_check import genetic_code
 
