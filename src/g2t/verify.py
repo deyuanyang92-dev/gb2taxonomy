@@ -892,6 +892,10 @@ def main(argv: list[str] | None = None) -> int:
                    help="skip the protein check of untyped records (six-frame Pfam search, unlabeled_check.csv)")
     p.add_argument("--all-models", action="store_true",
                    help="run every model on every record (default: g2t's region first, others if needed)")
+    p.add_argument("--suggest-dict", action="store_true",
+                   help="write dict_suggestions.csv and .txt to the output folder: gene wordings of titles the "
+                        "dictionary missed but the sequence proves (verdict new). Suggestions only, check them "
+                        "before g2t-classify --path_dict")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     import time
@@ -905,6 +909,14 @@ def main(argv: list[str] | None = None) -> int:
         print(line)
     print(f"output: {a.output}/verify.csv, {a.output}/regions/*.fa"
           + ("" if a.no_protein else f", {a.output}/unlabeled_check.csv"))
+    if a.suggest_dict:
+        from g2t.dictsuggest import suggest, write_suggestions
+
+        sg = suggest(t, a.g2t)
+        csv, txt = write_suggestions(sg, a.output)
+        n_add = int((sg["status"] == "add").sum()) if len(sg) else 0
+        print(f"dictionary suggestions: {csv}" + (f", {txt}" if txt else " (no addable entries, no .txt)")
+              + f"; add {n_add}, check {len(sg) - n_add}")
     return 0
 
 

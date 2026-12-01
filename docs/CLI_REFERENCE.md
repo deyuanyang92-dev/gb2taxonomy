@@ -565,7 +565,7 @@ examples:
 usage: g2t-verify [-h] -i INPUT [INPUT ...] --g2t DIR -o DIR
                   [--models HMM [HMM ...]] [--all] [--min-bp MIN_BP]
                   [--min-cover MIN_COVER] [--cpu CPU] [--no-cache]
-                  [--no-protein] [--all-models]
+                  [--no-protein] [--all-models] [--suggest-dict]
 
 g2t-verify: check gene assignments against the sequence itself (rRNA profile HMMs).
 
@@ -589,6 +589,10 @@ options:
                         Pfam search, unlabeled_check.csv)
   --all-models          run every model on every record (default: g2t's region
                         first, others if needed)
+  --suggest-dict        write dict_suggestions.csv and .txt to the output
+                        folder: gene wordings of titles the dictionary missed
+                        but the sequence proves (verdict new). Suggestions
+                        only, check them before g2t-classify --path_dict
 
 examples:
   g2t-verify -i gb/markers --g2t out -o verify
@@ -601,6 +605,8 @@ examples:
 usage: g2t-screen [-h] -i INPUT [INPUT ...] --g2t DIR [-o CSV] [--tree]
                   [--taxon TAXON] [--background BACKGROUND]
                   [--background-n BACKGROUND_N] [--iqtree] [--support SUPPORT]
+                  [--blast] [--blast-db DB] [--blastn BLASTN]
+                  [--threads THREADS]
 
 g2t-screen: flag possible contaminated or misidentified sequences, marker by marker.
 
@@ -622,5 +628,14 @@ phylogenetic screen (gene trees with related families; FAMSA/MAFFT + FastTree/IQ
   --background-n BACKGROUND_N
                         number of related families (default 6)
   --iqtree              IQ-TREE with 1,000 ultrafast bootstraps (slower)
-  --support SUPPORT     branch support needed (default 0.9)
+  --support SUPPORT     branch support needed, 0-1 or percent (default: 0.90
+                        FastTree, 0.95 IQ-TREE UFBoot)
+
+BLAST consensus + translation check + unified verdict.csv:
+  --blast               BLAST every marker, compare the consensus with the
+                        name
+  --blast-db DB         nucleotide BLAST database with taxids (e.g.
+                        metazoa_marker)
+  --blastn BLASTN       blastn executable
+  --threads THREADS     BLAST threads (default 16)
 ```

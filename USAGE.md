@@ -374,6 +374,9 @@ g2t-verify -i gb/markers --g2t out -o verify
 - **数据和评估**：见 [docs/evaluation/rdna-regions.md](docs/evaluation/rdna-regions.md)。
 - **未归类记录的蛋白检查**（默认开启，`--no-protein` 关闭）：对 unmatched 和 filtered 记录做六框翻译（遗传密码取记录 CDS 的 /transl_table，否则质体用 11、脊椎动物用 2、其余用 5 即无脊椎动物线粒体密码；终止密码记为 X），用 24 个 Pfam 模型（内置 `data/marker_pfam.hmm.gz`）按各模型的 gathering 阈值检索。命中基因专一模型（COX1、COX2、COX3、Cytochrome_B、NADH_dehy、ATP-synt_A 等）的 unmatched 记录直接归类（verdict 为 new）；filtered 记录和只命中共享模型（Proton_antipo 对应 ND2/ND4/ND5、Histone、GTP_EFTU）的记录只列为候选，需人工核对。结果写入 `unlabeled_check.csv`。在 5 个科 3,839 条记录上实测：COI 1,667/1,667、ATP6 82/82、CYTB 58/58、COX3 9/9 检出，非蛋白记录 0 条误判；ND4/ND5 片段只能列为候选。详见 [docs/evaluation/completeness.md](docs/evaluation/completeness.md)。
 
+- **字典补充建议**（`--suggest-dict`）：把 verdict 为 new 的记录（序列证明了基因，但标题没被字典认出）的标题写法汇总，写入输出目录的 `dict_suggestions.csv`（全部，含 status、reason、n_records、in_dict、collides_with、accessions）和 `dict_suggestions.txt`（只含 status 为 add 的，每行 `gene: 写法1, 写法2`）。只是建议，必须人工确认；确认后 `g2t-classify --path_dict dict_suggestions.txt` 即可使用。status 为 check 的原因：标题无基因名、证据含多个基因、字典已有、与已归类的其他基因记录冲突、写法过泛。verdict 为 different 的不入选（那是提交者写错，不是新同义词）。`--no-protein` 时只有 rRNA 证据。
+  被 g2t 过滤掉的记录（如长度 < 150 bp）即使序列证明了基因，也只标 check，reason 写「filtered by g2t, not a dictionary gap」：它们不是字典漏的。
+
 ## 输出文件说明
 
 ```
