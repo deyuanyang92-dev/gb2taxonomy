@@ -372,6 +372,7 @@ g2t-verify -i gb/markers --g2t out -o verify
 - **结论**：agree 一致；partly 部分一致（例如标题含 28S，但序列只有 ITS）；different 是别的 rRNA；no_hit 标题说是 rRNA，但没有模型命中；unverifiable 只有间隔区，无法定位；new 是 g2t 未归类的 rRNA。
 - **输出**：`verify.csv`；`regions/*.fa`，即按坐标切好的各区段序列。
 - **数据和评估**：见 [docs/evaluation/rdna-regions.md](docs/evaluation/rdna-regions.md)。
+- **未归类记录的蛋白检查**（默认开启，`--no-protein` 关闭）：对 unmatched 和 filtered 记录做六框翻译（遗传密码取记录 CDS 的 /transl_table，否则质体用 11、脊椎动物用 2、其余用 5 即无脊椎动物线粒体密码；终止密码记为 X），用 24 个 Pfam 模型（内置 `data/marker_pfam.hmm.gz`）按各模型的 gathering 阈值检索。命中基因专一模型（COX1、COX2、COX3、Cytochrome_B、NADH_dehy、ATP-synt_A 等）的 unmatched 记录直接归类（verdict 为 new）；filtered 记录和只命中共享模型（Proton_antipo 对应 ND2/ND4/ND5、Histone、GTP_EFTU）的记录只列为候选，需人工核对。结果写入 `unlabeled_check.csv`。在 5 个科 3,839 条记录上实测：COI 1,667/1,667、ATP6 82/82、CYTB 58/58、COX3 9/9 检出，非蛋白记录 0 条误判；ND4/ND5 片段只能列为候选。详见 [docs/evaluation/completeness.md](docs/evaluation/completeness.md)。
 
 ## 输出文件说明
 

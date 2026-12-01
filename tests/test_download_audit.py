@@ -10,7 +10,8 @@ def test_mitogenome_does_not_require_title_words():
     # MT877120 "UNVERIFIED: Pisione galapagoensis ... mitochondrion sequence" (15,139 bp) were missed
     q, tag = build_query("115847", DownloadOptions(mitogenome=True))
     assert tag == "mitogenome"
-    assert "complete genome" not in q and "mitogenome[Title]" not in q
+    assert "complete genome" not in q  # title words only widen the search (OR), never narrow it
+    assert "AND mitogenome[Title]" not in q
     assert "mitochondrion[filter]" in q and "10000:999999999[SLEN]" in q
     assert "NOT biomol_mrna[PROP]" in q
 
@@ -67,7 +68,29 @@ def test_audit_failure_does_not_break(monkeypatch):
 
     monkeypatch.setattr(dl, "count", boom)
     monkeypatch.setattr(dl.time, "sleep", lambda s: None)
-    assert dl.audit_selection("1", "Q", DownloadOptions(), 0) == ({}, [])
+    counts, sus = dl.audit_selection("1", "Q", DownloadOptions(), 0)
+    assert sus == [] and counts and set(counts.values()) == {-1}  # failed = not checked, never 0
+    res = DownloadResult("1", "x", "family", "", "Q", 0, "o", audit=counts)
+    lines = dl.describe_audit(res)
+    assert "unknown number of" in lines[0] and "-1" not in lines[0]
+    assert any("audit searches failed" in x for x in lines)
+
+
+def test_mito_gene_fallback_covers_every_mito_gene():
+    # ND3, ND4L, ND6, ATP8 were not in the report list MITO_GENES and so lost the mitogenome fallback
+    for g in ("ND3", "ND4L", "ND6", "ATP8", "COI", "16S"):
+        q, _ = dl.build_query("1", DownloadOptions(gene=g))
+        assert "10000:999999999[SLEN]" in q, g
+    q, _ = dl.build_query("1", DownloadOptions(gene="18S"))
+    assert "10000:999999999[SLEN]" not in q
+
+
+def test_audit_lists_every_suspect(monkeypatch):
+    monkeypatch.setattr(dl, "count", lambda q: 3000 if "suspect" in q or "10000:" in q else 0)
+    monkeypatch.setattr(dl, "_acc_list", lambda q, n, d, w: [f"A{i}.1" for i in range(n)])
+    monkeypatch.setattr(dl.time, "sleep", lambda s: None)
+    counts, sus = dl.audit_selection("1", "Q", DownloadOptions(mitogenome=True), 0)
+    assert len(sus) == 3000  # was cut at 2000
 
 
 def test_audit_tsv_readable_by_download_a(tmp_path: Path):

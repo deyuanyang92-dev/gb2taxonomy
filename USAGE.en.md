@@ -381,6 +381,8 @@ pip install pyhmmer
 g2t-verify -i gb/markers --g2t out -o verify
 ```
 
+Protein check of untyped records (default; `--no-protein` switches it off): unmatched and filtered records are translated in six frames (genetic code from the record's CDS /transl_table, else 11 for plastids, 2 for vertebrates, 5 (invertebrate mitochondrial) otherwise; stops as X) and searched with 24 Pfam models (bundled `data/marker_pfam.hmm.gz`) at each model's gathering threshold. An unmatched record hitting a gene-specific model (COX1, COX2, COX3, Cytochrome_B, NADH_dehy, ATP-synt_A, ...) is typed (verdict `new`); filtered records and hits of shared models only (Proton_antipo: ND2/ND4/ND5; Histone; GTP_EFTU) are listed as candidates for a manual check. Output: `unlabeled_check.csv`. On 3,839 records of five families: COI 1,667/1,667, ATP6 82/82, CYTB 58/58, COX3 9/9 found, 0 false hits on non-protein records; ND4/ND5 fragments are candidates only. Details: [docs/evaluation/completeness.md](docs/evaluation/completeness.md).
+
 - **Verdicts**: agree; partly (e.g. the title names 28S, but the sequence holds only ITS); different (another rRNA); no_hit (rRNA by title, but no model matches); unverifiable (spacer only, nothing to place it by); new (unmatched by g2t, but an rRNA).
 - **Output**: `verify.csv` and `regions/*.fa` (sequences cut by region).
 - **Data and evaluation**: [docs/evaluation/rdna-regions.md](docs/evaluation/rdna-regions.md) (in Chinese).

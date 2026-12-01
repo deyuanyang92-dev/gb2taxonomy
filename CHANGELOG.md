@@ -38,6 +38,16 @@
 - **按线粒体基因下载（`--gene COI` 等）时一并返回所有线粒体基因组**，不论其注释能否被检索到。异触虫科 COI 原来漏了 OQ729920、MT877120、MT877121。
 - **新增下载后完整性审计。** 每次按类群下载都统计未进入选择的记录（按 WGS、mRNA、TSA、RefSeq、>100 kb 分类），并检索可疑遗漏（≥10 kb 线粒体记录、标题写线粒体但缺过滤标记、线粒体基因检索漏掉的线粒体基因组）。可疑遗漏打印 WARNING 并写入 `<tag>/audit.tsv`，可直接用 `g2t-download -a` 补下；计数写入 `manifest.json`。`--no-audit` 跳过。测试：`tests/test_download_audit.py`。
 - 注意：README 中 Annelida 745 条线粒体基因组等统计用的是旧查询，按新查询重跑会更多。
+- **`--gene` 下载漏记录的根因修复**（证据见 `docs/evaluation/completeness.md`）：
+  - NCBI 对不在短语索引中的带引号短语返回 0 条，只给警告 `QuotedPhraseNotFound`，不报错。异齿蚕科 ATP6 标题 "ATP synthase Fo subunit 6" 带引号检索 0 条，按词检索 82 条。基因词典的同义词现在按词（AND）检索。
+  - 检索词取自分类用的基因词典全部同义词（KJ736596 "cytochrome oxidase subunit 1-like" 原来漏检）；一个同义词的所有词都出现在另一基因的同义词里时不用（"cytochrome c oxidase" 会检出 COX3）。
+  - "SSU rRNA"/"LSU rRNA" 不再因 12S 与 18S 共用而丢弃，改由线粒体过滤区分（海蛹科 LC919474–LC919484）。
+  - ND3、ND4L、ND6、ATP8 也并入线粒体基因组。
+  - 线粒体检索词加 `mitochondrial_genome[Title]`、`mitogenome[Title]`：DToL 的 OZ221966 没有线粒体过滤标记。
+  - 实测：异齿蚕科 ATP6 23→105；海蛹科 18S 98→101、28S 74→82；鳞沙蚕科 ND4L 1→8。
+- **审计新增 `suspect_gene_unnamed`**：列出没有任何基因检索能找到的记录；可疑记录全部列出（原来最多列 50 条）；审计检索失败记为未检查并警告。
+- **`--since` 增量更新**：账号列表始终取完整当前列表，修改日期只用来判断哪些要重下；原来索引滞后的记录会漏，已删除的记录会留着。
+- **新增未归类记录的蛋白检查**（`g2t-verify` 与流程第 2b 步，`--no-protein` 关闭）：unmatched、filtered 记录六框翻译后用 24 个 Pfam 模型检索（`g2t/protein_check.py`，模型 `data/marker_pfam.hmm.gz`）；基因专一模型命中的 unmatched 记录自动归类，其余列为候选，写入 `unlabeled_check.csv`。遗传密码按记录选（CDS /transl_table，否则质体 11、脊椎动物 2、其余 5）。3,839 条实测：COI、ATP6、CYTB、COX3 全部检出，非蛋白记录 0 误判。12S/16S 的 SSU/LSU 同义词除 mitochondrion[filter] 外也认标题里的 mitochondrion/mitochondrial。测试：`tests/test_protein_check.py`、`tests/test_ncbi_gene_titles.py`。
 
 - **`g2t-screen --tree`：用基因树检查污染和鉴定错误。** 做法参考 OrthoFinder 3：先宽收，再由系统发育决定归属；FAMSA 比对、修剪、FastTree 建树，可选 IQ-TREE。
   - **背景类群：** 自动从 NCBI 分类中选取近缘科（例如海蛹科 → Scolecida 的 6 个科），并增量下载。

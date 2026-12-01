@@ -565,7 +565,7 @@ examples:
 usage: g2t-verify [-h] -i INPUT [INPUT ...] --g2t DIR -o DIR
                   [--models HMM [HMM ...]] [--all] [--min-bp MIN_BP]
                   [--min-cover MIN_COVER] [--cpu CPU] [--no-cache]
-                  [--all-models]
+                  [--no-protein] [--all-models]
 
 g2t-verify: check gene assignments against the sequence itself (rRNA profile HMMs).
 
@@ -585,6 +585,8 @@ options:
   --cpu CPU             threads (default: all cores)
   --no-cache            do not reuse or store hits (default cache:
                         /root/.cache/g2t/verify_hits.sqlite)
+  --no-protein          skip the protein check of untyped records (six-frame
+                        Pfam search, unlabeled_check.csv)
   --all-models          run every model on every record (default: g2t's region
                         first, others if needed)
 

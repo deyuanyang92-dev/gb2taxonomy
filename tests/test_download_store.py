@@ -282,6 +282,7 @@ def test_since_auto_fetches_only_modified_records(tmp_path, fake):
     fake["fetched"].clear()
     fake["terms"].clear()
     fake["mdat"] = ["AB000003.2", "CD000001.1"]  # one updated, one new
+    fake["list"] = [a.replace("AB000003.1", "AB000003.2") for a in accs("AB", 20)] + ["CD000001.1"]
     res = download("Priapulidae", str(tmp_path), DownloadOptions(since="auto"), progress=False)
     assert any("2026/01/07:3000[MDAT]" in t for t in fake["terms"])  # last date minus 3 days
     assert sorted(fake["fetched"]) == ["AB000003.2", "CD000001.1"]
@@ -322,10 +323,24 @@ def test_no_store_with_since(tmp_path, fake):
     _set_date(tmp_path / "markers", "2026-02-01")
     fake["fetched"].clear()
     fake["mdat"] = ["EF000001.1"]
+    fake["list"] = accs("AB", 8) + ["EF000001.1"]
     download("Priapulidae", str(tmp_path), DownloadOptions(no_store=True, since="2026-03-01"), progress=False)
     assert fake["fetched"] == ["EF000001.1"]
     assert any("2026/03/01:3000[MDAT]" in t for t in fake["terms"])
     assert len(ids_in(tmp_path / "markers")) == 9
+
+
+def test_since_still_finds_records_without_new_mdat(tmp_path, fake):
+    """A record indexed late or moved into the taxon keeps an old MDAT: the full list still finds it."""
+    fake["list"] = accs("AB", 4)
+    download("Priapulidae", str(tmp_path), DownloadOptions(), progress=False)
+    _set_date(tmp_path / "markers", "2026-02-01")
+    fake["fetched"].clear()
+    fake["mdat"] = []
+    fake["list"] = accs("AB", 3) + ["ZZ000001.1"]  # AB000004 withdrawn, ZZ000001 old MDAT
+    res = download("Priapulidae", str(tmp_path), DownloadOptions(since="auto"), progress=False)
+    assert fake["fetched"] == ["ZZ000001.1"]
+    assert sorted(ids_in(tmp_path / "markers")) == sorted(fake["list"]) and res.removed == 1
 
 
 def test_cli_validates_arguments(capsys):

@@ -28,7 +28,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
-from g2t.ncbi_genes import MITO_GENES, NUCLEAR_GENES, PLASTID_GENES, canon, clause
+from g2t.ncbi_genes import GENES, MITO_ALL, MITO_GENES, NUCLEAR_GENES, PLASTID_GENES, canon, clause
 from g2t.recstore import DirStore, RecordStore, iter_records
 
 # Nuclear records above LARGE_BP (chromosomes, scaffolds, TSA masters) are skipped unless --include-large.
@@ -38,15 +38,17 @@ EFETCH_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
 TIMEOUT = 60  # s without data before a request is retried
 ORGANELLE = (
     "(mitochondrion[filter] OR chloroplast[filter] OR mitochondrion[Title] OR mitochondrial[Title] "
-    "OR chloroplast[Title] OR plastid[Title])"
+    "OR mitochondrial_genome[Title] OR mitogenome[Title] OR chloroplast[Title] OR plastid[Title])"
 )
-MITO_ANY = "(mitochondrion[filter] OR mitochondrion[Title] OR mitochondrial[Title])"
+# DToL assemblies lack the mitochondrion filter and are titled "chromosome: mitochondrial_genome"
+# (OZ221966, Ophelia borealis, 17,498 bp; 2026-12-01); mitochondrial_genome is one word to Entrez
+MITO_ANY = ("(mitochondrion[filter] OR mitochondrion[Title] OR mitochondrial[Title] "
+            "OR mitochondrial_genome[Title] OR mitogenome[Title])")
 # Mitogenome = mitochondrial record of >= 10 kb, whatever its title says. Titles are not required to say
 # "complete genome": KY753836 ("mitochondrion, partial genome", 15,394 bp) and MT877120 ("mitochondrion
 # sequence", 15,139 bp) are mitogenomes too. A title rule missed 317 of 1,068 annelid mitogenomes (2026-12-01).
 # Also matches "<species> genome assembly, organelle: mitochondrion" (Darwin Tree of Life); no upper length.
 MITOGENOME = f"AND {MITO_ANY} NOT biomol_mrna[PROP] AND 10000:999999999[SLEN]"
-AUDIT_LIST_MAX = 2000  # suspect records listed by accession in audit.tsv (counts are always complete)
 
 warnings.filterwarnings("ignore", category=UserWarning, module="Bio.Entrez")
 
@@ -200,7 +202,7 @@ def build_query(taxid: str, o: DownloadOptions) -> tuple[str, str]:
     if o.gene:
         genes = [canon(g) for g in o.gene.split(",") if g.strip()]
         alts = [clause(g) for g in genes]
-        if any(g in MITO_GENES for g in genes):
+        if any(g in MITO_ALL for g in genes):
             # a mitogenome holds every mitochondrial gene even when its annotation is not searchable
             # (Pisionidae COI missed OQ729920, MT877120, MT877121; 2026-12-01)
             alts.append(f"({MITOGENOME.removeprefix('AND ')})")
@@ -468,6 +470,7 @@ AUDIT_REASONS = {
     "suspect_mitogenome": "mitochondrial record >= 10 kb not in the selection",
     "suspect_mito_title": "title says mitochondrial, but NCBI's mitochondrion filter is not set",
     "suspect_gene_mitogenome": "mitogenome (>= 10 kb) not matched by the gene search",
+    "suspect_gene_unnamed": "record naming no known marker gene (another gene, or a marker under an unusual name)",
 }
 
 
@@ -504,11 +507,17 @@ def audit_checks(taxid: str, term: str, o: DownloadOptions) -> list[tuple[str, s
     if o.mito and not o.mitogenome:
         title = "(mitochondrion[Title] OR mitochondrial[Title])"
         checks.append(("suspect_mito_title", f"{base} AND {title} NOT biomol_mrna[PROP]{keep} NOT {sel}", True))
-    mito_gene = any(canon(g) in MITO_GENES for g in o.gene.split(",") if g.strip())
+    mito_gene = any(canon(g) in MITO_ALL for g in o.gene.split(",") if g.strip())
     if mito_gene and not (o.mito or o.mitogenome or o.minlen or o.maxlen or o.query):
         # mitogenomes whose annotation the gene search does not match
         checks.append(("suspect_gene_mitogenome",
                        f"{base} AND mitochondrion[filter] AND 10000:999999999[SLEN]{keep} NOT {sel}", True))
+    if o.gene and not o.query:
+        # records whose title and gene field name no known marker: another gene, or a marker under an
+        # unusual name the gene search cannot know (KJ736596 "cytochrome oxidase subunit 1-like", 2026-12-01)
+        known = " OR ".join(clause(g) for g in GENES)
+        checks.append(("suspect_gene_unnamed",
+                       f"{base} AND 1:{LARGE_BP}[SLEN]{keep} NOT ({known}) NOT {sel}", True))
     return checks
 
 
@@ -524,12 +533,13 @@ def audit_selection(
             n = count(q)
             counts[key] = n
             if listed and n:
-                for a in _acc_list(q, n, delay, o.workers)[:AUDIT_LIST_MAX]:
+                for a in _acc_list(q, n, delay, o.workers):  # all of them: a cut list loses records
                     if a not in seen:
                         seen.add(a)
                         suspects.append((a, key))
         except Exception as e:  # noqa: BLE001 - the audit must never break a download
-            print(f"   audit {key}: {type(e).__name__}, skipped", file=sys.stderr)
+            counts[key] = -1  # failed: reported as not checked, never as zero
+            print(f"   WARNING audit {key}: {type(e).__name__}, not checked", file=sys.stderr)
         time.sleep(delay)
     return counts, suspects
 
@@ -634,8 +644,9 @@ def download(
         # only records created or modified since the last download (NCBI modification date, [MDAT])
         sterm = f"({term}) AND {since}:3000[MDAT]"
         cand = _acc_list(sterm, count(sterm), delay, o.workers)
-        base_new = {a.split(".")[0]: a for a in cand}
-        accs = [base_new.pop(a.split(".")[0], a) for a in prev_list] + list(base_new.values())
+        # the accession list itself is always the full current list: records indexed late, moved into the
+        # taxon without a new MDAT, or removed from NCBI are found only by it; MDAT only marks stale records
+        accs = _acc_list(term, total, delay, o.workers)
         res.since = since
         res.candidates = len(cand)
     elif accessions is not None:
@@ -856,10 +867,14 @@ def describe_audit(res: DownloadResult) -> list[str]:
         return []
     parts = [f"{lab} {a[k]}" for k, lab in (
         ("excluded_wgs", "WGS"), ("excluded_mrna", "mRNA"), ("excluded_tsa", "TSA"),
-        ("excluded_refseq", "RefSeq"), ("excluded_large", f"nuclear > {LARGE_BP // 1000} kb")) if a.get(k)]
-    out = [f"audit: {a.get('excluded', '?')} records of the taxon are not in this selection"
+        ("excluded_refseq", "RefSeq"), ("excluded_large", f"nuclear > {LARGE_BP // 1000} kb")) if a.get(k, 0) > 0]
+    ex = a.get("excluded", -1)
+    out = [f"audit: {ex if ex >= 0 else 'unknown number of'} records of the taxon are not in this selection"
            + (f" (incl. {', '.join(parts)})" if parts else "")]
-    sus = {k: v for k, v in a.items() if k.startswith("suspect_") and v}
+    failed = [k for k, v in a.items() if v == -1]
+    if failed:
+        out.append("WARNING audit searches failed (not checked, rerun the download): " + ", ".join(failed))
+    sus = {k: v for k, v in a.items() if k.startswith("suspect_") and v > 0}
     if sus:
         out.append("WARNING possibly missed: " + "; ".join(f"{n} {AUDIT_REASONS[k]}" for k, n in sus.items())
                    + f" -> {Path(res.out_dir) / 'audit.tsv'} (add them: g2t-download -a audit.tsv)")
