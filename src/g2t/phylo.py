@@ -487,7 +487,8 @@ def fetch_background(families: list[str], out_dir: str | Path, gene: str = "COI,
     out = Path(out_dir)
     dirs = []
     for f in families:
-        res = dl.download(f, str(out / f), dl.DownloadOptions(gene=gene), progress=False)
+        res = dl.download(f, str(out / f), dl.DownloadOptions(gene=gene), progress=False,
+                          audit=False)
         dirs.append(res.out_dir)
     g2t_dir = out / "g2t"
     extract(dirs, str(g2t_dir / "gb_metadata"), stream=True, final_name="final.csv")

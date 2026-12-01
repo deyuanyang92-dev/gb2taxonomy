@@ -192,7 +192,8 @@ def test_query_change_is_flagged(tmp_path, fake):
 def test_mitogenome_query_has_no_upper_length_and_takes_assembly_titles():
     q, tag = build_query("1", DownloadOptions(mitogenome=True))
     assert tag == "mitogenome" and "10000:999999999[SLEN]" in q and "30000" not in q
-    assert '"genome assembly"[Title]' in q and "100000[SLEN]" not in q
+    # "genome assembly, organelle: mitochondrion" titles are matched by mitochondrion[Title]
+    assert "mitochondrion[Title]" in q and "100000[SLEN]" not in q
 
 
 def test_failing_record_is_isolated_by_splitting(tmp_path, fake, monkeypatch):
@@ -254,8 +255,11 @@ def test_download_skips_report_queries_unless_asked(tmp_path, fake, monkeypatch)
     terms = []
     orig = dl.count
     monkeypatch.setattr(dl, "count", lambda t: terms.append(t) or orig(t))
-    download("Priapulidae", str(tmp_path), DownloadOptions(), progress=False)
+    download("Priapulidae", str(tmp_path), DownloadOptions(), progress=False, audit=False)
     assert len(terms) == 1  # only the selection itself
+    terms.clear()
+    res = download("Priapulidae", str(tmp_path), DownloadOptions(), progress=False)
+    assert len(terms) == 7 and "excluded" in res.audit  # selection + 6 audit counts
     terms.clear()
     res = download("Priapulidae", str(tmp_path), DownloadOptions(), progress=False, report=True)
     assert len(terms) > 10 and res.per_gene and res.composition

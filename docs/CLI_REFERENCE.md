@@ -61,8 +61,8 @@ usage: g2t-download [-h] (-t NAME|TAXID | -a FILE) [-o DIR] [-e ADDR] [-k KEY]
                     [--include-wgs] [--include-mrna] [--include-tsa]
                     [--include-refseq] [--include-large] [--header-only]
                     [--summary-only] [--tag NAME] [--since auto|DATE]
-                    [--store FILE | --no-store] [-n] [--report] [-b N] [-w N]
-                    [-q]
+                    [--store FILE | --no-store] [-n] [--report] [--no-audit]
+                    [-b N] [-w N] [-q]
 
 Download GenBank records of a taxon from NCBI.
 
@@ -83,7 +83,8 @@ options:
 selection (default: marker records, see README):
   --all                 all records, incl. WGS, mRNA and RefSeq
   --mito                mitochondrial records only
-  --mitogenome          complete mitochondrial genomes only (>= 10 kb)
+  --mitogenome          mitogenomes: mitochondrial records >= 10 kb, complete
+                        or partial, whatever the title says
   --gene LIST           genes, e.g. COI,18S,28S
   --minlen BP           minimum sequence length (also lifts the 100 kb cap)
   --maxlen BP           maximum sequence length
@@ -111,6 +112,9 @@ update:
 run:
   -n, --dry-run         report counts and records to fetch; write nothing
   --report              also count records per gene (extra NCBI searches)
+  --no-audit            skip the completeness audit (counts of taxon records
+                        the selection leaves out, and records it may miss,
+                        listed in audit.tsv)
   -b, --batch-size N    records per request and batch file (default: 500)
   -w, --workers N       parallel NCBI requests (default: 3; 8 with an API key,
                         which allows 10 requests/s)

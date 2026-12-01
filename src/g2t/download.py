@@ -40,12 +40,13 @@ ORGANELLE = (
     "(mitochondrion[filter] OR chloroplast[filter] OR mitochondrion[Title] OR mitochondrial[Title] "
     "OR chloroplast[Title] OR plastid[Title])"
 )
-# also matches "<species> genome assembly, organelle: mitochondrion" (Darwin Tree of Life); no upper length
-MITOGENOME = (
-    "AND (mitochondrion[filter] OR mitochondrion[Title] OR mitochondrial[Title]) AND (complete genome[Title] "
-    'OR "complete mitochondrial genome"[Title] OR mitogenome[Title] OR "mitochondrial genome"[Title] '
-    'OR "genome assembly"[Title]) AND 10000:999999999[SLEN]'
-)
+MITO_ANY = "(mitochondrion[filter] OR mitochondrion[Title] OR mitochondrial[Title])"
+# Mitogenome = mitochondrial record of >= 10 kb, whatever its title says. Titles are not required to say
+# "complete genome": KY753836 ("mitochondrion, partial genome", 15,394 bp) and MT877120 ("mitochondrion
+# sequence", 15,139 bp) are mitogenomes too. A title rule missed 317 of 1,068 annelid mitogenomes (2026-12-01).
+# Also matches "<species> genome assembly, organelle: mitochondrion" (Darwin Tree of Life); no upper length.
+MITOGENOME = f"AND {MITO_ANY} NOT biomol_mrna[PROP] AND 10000:999999999[SLEN]"
+AUDIT_LIST_MAX = 2000  # suspect records listed by accession in audit.tsv (counts are always complete)
 
 warnings.filterwarnings("ignore", category=UserWarning, module="Bio.Entrez")
 
@@ -99,6 +100,9 @@ class DownloadResult:
     query_changed: bool = False  # the selection's query differs from the previous run (g2t default changed)
     since: str = ""  # Entrez date of an incremental run (records modified since then)
     candidates: int = 0  # records modified since that date
+    # completeness audit: taxon records left out by the selection, by reason (see audit_checks)
+    audit: dict[str, int] = field(default_factory=dict)
+    suspects: list[tuple[str, str]] = field(default_factory=list)  # (accession, reason)
 
 
 def saved_api_key() -> str | None:
@@ -195,7 +199,12 @@ def build_query(taxid: str, o: DownloadOptions) -> tuple[str, str]:
         tag.append("mito")
     if o.gene:
         genes = [canon(g) for g in o.gene.split(",") if g.strip()]
-        q.append("AND (" + " OR ".join(clause(g) for g in genes) + ")")
+        alts = [clause(g) for g in genes]
+        if any(g in MITO_GENES for g in genes):
+            # a mitogenome holds every mitochondrial gene even when its annotation is not searchable
+            # (Pisionidae COI missed OQ729920, MT877120, MT877121; 2026-12-01)
+            alts.append(f"({MITOGENOME.removeprefix('AND ')})")
+        q.append("AND (" + " OR ".join(alts) + ")")
         tag.append("gene-" + "_".join(genes).replace(".", ""))
     if o.minlen or o.maxlen:
         q.append(f"AND {o.minlen or 1}:{o.maxlen or 999999999}[SLEN]")
@@ -455,6 +464,85 @@ def _since_date(since: str, prev: dict, prev_list: list[str], query_changed: boo
     return date.fromisoformat(since.replace("/", "-")).strftime("%Y/%m/%d")
 
 
+AUDIT_REASONS = {
+    "suspect_mitogenome": "mitochondrial record >= 10 kb not in the selection",
+    "suspect_mito_title": "title says mitochondrial, but NCBI's mitochondrion filter is not set",
+    "suspect_gene_mitogenome": "mitogenome (>= 10 kb) not matched by the gene search",
+}
+
+
+def audit_checks(taxid: str, term: str, o: DownloadOptions) -> list[tuple[str, str, bool]]:
+    """Searches that show what a selection leaves out of its taxon: (key, Entrez query, list accessions?).
+
+    excluded* keys count records left out on purpose (the default exclusions); suspect_* keys find
+    records a user of this selection would expect but that its query misses. Suspects are listed by
+    accession in audit.tsv, to be checked and added with 'g2t-download -a audit.tsv'.
+    """
+    base = f"txid{taxid}[Organism:exp]"
+    sel = f"({term})"
+    checks = [("excluded", f"{base} NOT {sel}", False)]
+    # suspects keep the default exclusions: a RefSeq copy (NC_) of a mitogenome is not a missed record
+    keep = "" if o.all else "".join(
+        f" NOT {prop}" for on, prop in (
+            (o.include_wgs, "wgs[filter]"), (o.include_mrna, "biomol_mrna[PROP]"),
+            (o.include_tsa, '"tsa"[Keyword]'), (False, "srcdb_refseq_model[PROP]"),
+            (o.include_refseq, "refseq[filter]")) if not on)
+    if not o.all:
+        for key, on, prop in (
+            ("wgs", o.include_wgs, "wgs[filter]"),
+            ("mrna", o.include_mrna, "biomol_mrna[PROP]"),
+            ("tsa", o.include_tsa, '"tsa"[Keyword]'),
+            ("refseq", o.include_refseq, "refseq[filter]"),
+        ):
+            if not on:
+                checks.append((f"excluded_{key}", f"{base} AND {prop}", False))
+        if not (o.include_large or o.mitogenome or o.minlen or o.maxlen):
+            checks.append(("excluded_large", f"{base} AND {LARGE_BP + 1}:999999999[SLEN] NOT {ORGANELLE}", False))
+    if o.mitogenome or o.mito:
+        checks.append(
+            ("suspect_mitogenome", f"{base} AND {MITO_ANY} AND 10000:999999999[SLEN]{keep} NOT {sel}", True))
+    if o.mito and not o.mitogenome:
+        title = "(mitochondrion[Title] OR mitochondrial[Title])"
+        checks.append(("suspect_mito_title", f"{base} AND {title} NOT biomol_mrna[PROP]{keep} NOT {sel}", True))
+    mito_gene = any(canon(g) in MITO_GENES for g in o.gene.split(",") if g.strip())
+    if mito_gene and not (o.mito or o.mitogenome or o.minlen or o.maxlen or o.query):
+        # mitogenomes whose annotation the gene search does not match
+        checks.append(("suspect_gene_mitogenome",
+                       f"{base} AND mitochondrion[filter] AND 10000:999999999[SLEN]{keep} NOT {sel}", True))
+    return checks
+
+
+def audit_selection(
+    taxid: str, term: str, o: DownloadOptions, delay: float
+) -> tuple[dict[str, int], list[tuple[str, str]]]:
+    """Run audit_checks -> ({key: count}, [(accession, reason)]); a failed search is skipped, not fatal."""
+    counts: dict[str, int] = {}
+    suspects: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for key, q, listed in audit_checks(taxid, term, o):
+        try:
+            n = count(q)
+            counts[key] = n
+            if listed and n:
+                for a in _acc_list(q, n, delay, o.workers)[:AUDIT_LIST_MAX]:
+                    if a not in seen:
+                        seen.add(a)
+                        suspects.append((a, key))
+        except Exception as e:  # noqa: BLE001 - the audit must never break a download
+            print(f"   audit {key}: {type(e).__name__}, skipped", file=sys.stderr)
+        time.sleep(delay)
+    return counts, suspects
+
+
+def _write_audit(out: Path, res: DownloadResult) -> None:
+    f = out / "audit.tsv"
+    if res.suspects:
+        rows = "".join(f"{a}\t{k}\t{AUDIT_REASONS.get(k, '')}\n" for a, k in res.suspects)
+        f.write_text("accession\treason\tnote\n" + rows, encoding="utf-8")
+    elif f.exists():
+        f.unlink()
+
+
 def download(
     taxon: str,
     out_root: str,
@@ -466,6 +554,7 @@ def download(
     store: str | None = None,
     report: bool = False,
     accessions: list[str] | None = None,
+    audit: bool = True,
 ) -> DownloadResult:
     """Resolve taxon, report composition, and download the selection into <out_root>/<tag>/.
 
@@ -526,6 +615,8 @@ def download(
         composition=comp,
         per_gene=per_gene,
     )
+    if audit and accessions is None and tid:
+        res.audit, res.suspects = audit_selection(tid, term, o, delay)
     mfile = out / "manifest.json"
     if total == 0 and not mfile.exists():
         return res
@@ -565,7 +656,9 @@ def download(
                 taxon=taxon, ncbi_taxid=tid, ncbi_name=name, ncbi_rank=rank, ncbi_lineage=lineage, query=term,
                 tag=tag, date=date.today().isoformat(), count=len(accs),
                 accessions_sha1=hashlib.sha1("\n".join(accs).encode()).hexdigest(), complete=True,
+                audit=res.audit, suspects=len(res.suspects),
                 options=asdict(o)), ensure_ascii=False, indent=2), encoding="utf-8")
+            _write_audit(out, res)
         res.to_fetch = len(accs)
         return res
     # headers never share a store with full records: a full download must not reuse them
@@ -713,9 +806,12 @@ def download(
         last_full_check=full_check,
         taxon_composition=comp,
         per_gene=per_gene,
+        audit=res.audit,
+        suspects=len(res.suspects),
         options=asdict(o),
     )
     mfile.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    _write_audit(out, res)
     return res
 
 
@@ -747,9 +843,27 @@ def describe(res: DownloadResult, dry_run: bool = False) -> list[str]:
             f"RefSeq models {c.get('refseq_model')}, mitochondrial {c.get('mito')}, "
             f"nuclear > {LARGE_BP // 1000} kb {c.get('large')}"
         )
+    lines += describe_audit(res)
     if res.per_gene:
         lines.append("per gene: " + ", ".join(f"{g} {n}" for g, n in res.per_gene.items()))
     return lines + [f"query: {res.query}", f"output: {res.out_dir}"]
+
+
+def describe_audit(res: DownloadResult) -> list[str]:
+    """Completeness lines: what the selection leaves out of the taxon, and records it may be missing."""
+    a = res.audit
+    if not a:
+        return []
+    parts = [f"{lab} {a[k]}" for k, lab in (
+        ("excluded_wgs", "WGS"), ("excluded_mrna", "mRNA"), ("excluded_tsa", "TSA"),
+        ("excluded_refseq", "RefSeq"), ("excluded_large", f"nuclear > {LARGE_BP // 1000} kb")) if a.get(k)]
+    out = [f"audit: {a.get('excluded', '?')} records of the taxon are not in this selection"
+           + (f" (incl. {', '.join(parts)})" if parts else "")]
+    sus = {k: v for k, v in a.items() if k.startswith("suspect_") and v}
+    if sus:
+        out.append("WARNING possibly missed: " + "; ".join(f"{n} {AUDIT_REASONS[k]}" for k, n in sus.items())
+                   + f" -> {Path(res.out_dir) / 'audit.tsv'} (add them: g2t-download -a audit.tsv)")
+    return out
 
 
 def _since_arg(v: str) -> str:
@@ -773,7 +887,8 @@ def add_selection_args(p: argparse.ArgumentParser) -> None:
     g = p.add_argument_group("selection (default: marker records, see README)")
     g.add_argument("--all", action="store_true", help="all records, incl. WGS, mRNA and RefSeq")
     g.add_argument("--mito", action="store_true", help="mitochondrial records only")
-    g.add_argument("--mitogenome", action="store_true", help="complete mitochondrial genomes only (>= 10 kb)")
+    g.add_argument("--mitogenome", action="store_true",
+                   help="mitogenomes: mitochondrial records >= 10 kb, complete or partial, whatever the title says")
     g.add_argument("--gene", default="", metavar="LIST", help="genes, e.g. COI,18S,28S")
     g.add_argument("--minlen", type=_positive, metavar="BP", help="minimum sequence length (also lifts the 100 kb cap)")
     g.add_argument("--maxlen", type=_positive, metavar="BP", help="maximum sequence length")
@@ -815,6 +930,9 @@ def add_selection_args(p: argparse.ArgumentParser) -> None:
     r = p.add_argument_group("run")
     r.add_argument("-n", "--dry-run", action="store_true", help="report counts and records to fetch; write nothing")
     r.add_argument("--report", action="store_true", help="also count records per gene (extra NCBI searches)")
+    r.add_argument("--no-audit", action="store_true",
+                   help="skip the completeness audit (counts of taxon records the selection leaves out, "
+                   "and records it may miss, listed in audit.tsv)")
     r.add_argument(
         "-b",
         "--batch-size",
@@ -908,6 +1026,7 @@ def main(argv: list[str] | None = None) -> int:
         store=a.store,
         report=a.report,
         accessions=accs,
+        audit=not getattr(a, "no_audit", False),
     )
     for line in describe(res, a.dry_run):
         print(line)

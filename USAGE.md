@@ -94,13 +94,16 @@ g2t -i /path/to/files -o /path/to/output --resume
 g2t-download -t Priapulidae -o gb_out --dry-run                # 类群构成（WGS、mRNA、TSA 等）+ 各基因条数 + 检索式
 g2t-download -t Priapulidae -o gb_out                          # gb_out/markers/
 g2t-download -t Priapulidae -o gb_out --mito                   # 线粒体记录
-g2t-download -t Priapulidae -o gb_out --mitogenome             # 完整线粒体基因组 (≥10 kb, 无上限; 含 "genome assembly, organelle: mitochondrion")
+g2t-download -t Priapulidae -o gb_out --mitogenome             # 线粒体基因组：所有 ≥10 kb 的线粒体记录，完整或部分，不看标题措辞 (无上限; 含 "genome assembly, organelle: mitochondrion")
 g2t-download -t Priapulidae -o gb_out --gene COI,18S,28S       # 指定基因 (g2t/ncbi_genes.py)
 g2t-download -t Priapulidae -o gb_out --gene COI --minlen 500
 g2t-download -t Priapulidae -o gb_out --query 'Russia[Country]'
 g2t-download -t Priapulidae -o gb_out --include-tsa            # 标记基因 + TSA contig (默认以 NOT "tsa"[Keyword] 排除)
 g2t-download -t Priapulidae -o gb_out --all                    # 全部 (可能极大)
 ```
+
+**完整性审计（每次下载自动做）。** 按类群下载后，g2t 统计这个类群有多少记录没进本次选择（WGS、mRNA、TSA、RefSeq、>100 kb 核序列），并查找本应选中却漏掉的记录：`--mito`/`--mitogenome` 漏掉的 ≥10 kb 线粒体记录；标题写着线粒体、但 NCBI 没打 mitochondrion 过滤标记的记录（`--mito`）；按线粒体基因（`--gene COI` 等）下载时漏掉的线粒体基因组。发现可疑遗漏时打印 WARNING，并把登录号和原因写入 `<tag>/audit.tsv`，核对后用 `g2t-download -a <tag>/audit.tsv` 补下。计数写入 `manifest.json` 的 `audit`。额外约 6–8 次 NCBI 检索，`--no-audit` 可跳过。审计看不到 NCBI 归在别的类群下的记录（NCBI 与 WoRMS 归属可能不同），这类类群请按 NCBI 的名称或 taxid 下载。
+
 
 - 按 accession 列表分批下载（不依赖会过期的 WebEnv），失败自动重试。重跑同一命令即续传：每次都从 NCBI 重新取 accession 列表；批文件只有在恰好包含该批的 accession 时才复用（新增或撤回的记录会被补上或去掉）；上次运行多出的批文件会删除。
 - 每种选择存独立子目录，按选项命名（markers / mito / mitogenome / gene-COI_18S / incl-wgs / all-mito / `--query` 时为 custom-<检索式哈希> …，或 `--tag 名称`），附 `accessions.tsv` 与 `manifest.json`（检索式、日期、accession 列表校验值、是否完整）。为另一个检索式建的目录不会被复用（报错，请换 `--tag`）。`--dry-run` 不写任何文件。
@@ -480,7 +483,7 @@ pip install pandas biopython openpyxl pyyaml
 4. **只识别 41 类基因，按关键词匹配。** 其他位点（核蛋白编码基因、微卫星、Hox 基因等）进入 `unmatched_sequences.csv`，除非加入基因词典（见常见问题"如何添加自定义基因类型"）。DEFINITION 中的标本编号（`isolate CO2`、`voucher COI-12`）和英文单词 "its" 不参与匹配，并排除了几种形似的情况（16S rRNA methyltransferase、histone H3 lysine/demethylase、elongation factor-1 beta/gamma），但写法特殊时关键词匹配仍可能出错。
 5. **凭证号与元数据。** Step 3 把同一物种中凭证号字符串完全相同的记录直接合并，不做进一步检查；不同标本恰好同号时会被误并。Step 3b 还会合并同一属中以不同名称提交、编号完全相同（忽略大小写和标点，任一编号字段）的组（*Bathykurila* sp. / *Bathykurila* sp. AH-2023）；两组含同一基因时需采集日期或坐标相同；不同属的相同编号不合并，并在 `match_evidence` 中标注。Step 3b 依赖提交到 GenBank 的元数据：没有共同的论文、日期、坐标或采集人时，同一凭证号的不同写法不会合并（宁缺毋滥）；两组已含同一基因时，同一篇论文不够，该配对改为标注。只差批号或子样本尾号的编号（`CE438` / `CE438_2`），或编号两边的机构、采集人、样品编号不同（`USNM 123456` / `MCZ 123456`），视为不同标本。矩阵中的地点、日期等元数据逐列取该标本第一条有值的记录，因此可能来自不同记录；任一记录被标记冲突，`Conflict` 即为 True。
 6. **物种名按提交原样。** 不与 WoRMS、NCBI 异名等分类权威核对；错误鉴定或过时名称保持原样，除非在 Step 6 中校正。
-7. **下载。** 只查 NCBI nuccore（不含 BOLD、仅在 ENA 的数据、SRA）。`--gene` 按基因字段和标题关键词检索，写法特殊的记录可能漏检；按基因检索也会返回含该基因的线粒体基因组。
+7. **下载。** 只查 NCBI nuccore（不含 BOLD、仅在 ENA 的数据、SRA）。`--gene` 按基因字段和标题关键词检索，写法特殊的记录可能漏检；按线粒体基因检索时，所有 ≥10 kb 的线粒体基因组都会一并返回，不论其注释里是否写出该基因。每次下载都会做完整性审计，可疑遗漏列在 `audit.tsv`。
 8. **格式损坏的文件。** GenBank 文件中某条记录无法被 Biopython 解析时，该文件中其后的记录不会被读取；`extraction_report.json` 中该文件标为部分完成，并在警告中给出应有与实际解析的记录数。
 9. **校正（Step 6）。** B 只校正 A 中已有的标本。没有 GenBank 记录的标本列为"匹配不到"，不会加入 C。空单元格表示"不改"，因此不能通过 B 清空 A 中的值。列识别是根据列名和"像登录号的值"的启发式判断，请查看 *Column mapping* 表，识别错时用 `--map` 指定。B 中的值被视为正确：程序不会把 B 本身与文献或 WoRMS 核对。
 10. **代码状态。** v0.04 为早期版本，610 项单元测试在 Python 3.12、3.13 和 3.9 上通过（本地测试；3.9 上其中 3 项 Excel 测试需要 openpyxl）；`ruff` 与 `mypy` 无警告。

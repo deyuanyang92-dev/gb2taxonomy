@@ -34,6 +34,10 @@
   - **翻译检查（`translate_check.py`）：** 蛋白编码标记（COI、cob 等）按无脊椎线粒体密码（表 5）六框翻译，所有读框都有内部终止密码子 → `numt_suspect`。
   - **统一判定 `verdict.csv`（`verdict.py`）：** 合并 k-mer、基因树、BLAST、翻译四层；≥ 2 层独立指向科 / 门以外 → `likely_contaminant`，指向其他属 → `likely_misidentified`，单层 → `suspect`，有 BLAST 正面证据且无标记 → `clean`，否则 `unchecked`。
   - **海蛹科 / 蚓科实测：** 见 `docs/evaluation/decontam.md`。
+- **修复 `g2t-download --mitogenome` 漏记录。** 原来要求标题含 "complete genome" 等字样，标题写 "mitochondrion, partial genome" 或 "mitochondrion sequence" 的线粒体基因组都被漏掉（如 KY753836、MT877120）。环节动物实测漏了 1,068 条中的 317 条。现在只看：线粒体记录且 ≥10 kb。
+- **按线粒体基因下载（`--gene COI` 等）时一并返回所有线粒体基因组**，不论其注释能否被检索到。异触虫科 COI 原来漏了 OQ729920、MT877120、MT877121。
+- **新增下载后完整性审计。** 每次按类群下载都统计未进入选择的记录（按 WGS、mRNA、TSA、RefSeq、>100 kb 分类），并检索可疑遗漏（≥10 kb 线粒体记录、标题写线粒体但缺过滤标记、线粒体基因检索漏掉的线粒体基因组）。可疑遗漏打印 WARNING 并写入 `<tag>/audit.tsv`，可直接用 `g2t-download -a` 补下；计数写入 `manifest.json`。`--no-audit` 跳过。测试：`tests/test_download_audit.py`。
+- 注意：README 中 Annelida 745 条线粒体基因组等统计用的是旧查询，按新查询重跑会更多。
 
 - **`g2t-screen --tree`：用基因树检查污染和鉴定错误。** 做法参考 OrthoFinder 3：先宽收，再由系统发育决定归属；FAMSA 比对、修剪、FastTree 建树，可选 IQ-TREE。
   - **背景类群：** 自动从 NCBI 分类中选取近缘科（例如海蛹科 → Scolecida 的 6 个科），并增量下载。
