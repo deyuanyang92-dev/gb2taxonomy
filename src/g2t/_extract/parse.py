@@ -128,6 +128,24 @@ def parse_primers(raw: str) -> dict[str, str]:
     return out
 
 
+_ACC = r"[A-Z]{1,6}\d{5,}(?:\.\d+)?"
+_REFSEQ_SRC_RE = re.compile(
+    rf"(?:identical\s+to|derived\s+from)\s+({_ACC}(?:\s*(?:,|;|and|&)\s*{_ACC})*)", re.IGNORECASE
+)
+
+
+def parse_refseq_source(comment: str) -> str:
+    """Source accession(s) (no version, ';'-joined) of a RefSeq record, read from its COMMENT:
+    "The reference sequence is identical to KT726960." or "... derived from X, Y". '' when absent."""
+    out: list[str] = []
+    for m in _REFSEQ_SRC_RE.finditer(comment or ""):
+        for acc in re.findall(_ACC, m.group(1), flags=re.IGNORECASE):
+            base = acc.upper().split(".")[0]
+            if base not in out:
+                out.append(base)
+    return ";".join(out)
+
+
 def parse_header_extras(record: SeqRecord) -> dict[str, str]:
     """Header fields beyond the source feature and references: the free-text COMMENT (where submitters
     name the platform, e.g. "based on 91x PacBio data"), DBLINK (BioProject, BioSample, SRA runs) and
@@ -136,6 +154,10 @@ def parse_header_extras(record: SeqRecord) -> dict[str, str]:
     comment = " ".join(str(record.annotations.get("comment", "") or "").split())
     if comment:
         out["Comment"] = comment
+        if "REFSEQ" in comment.upper():
+            src = parse_refseq_source(comment)
+            if src:
+                out["refseq_source"] = src
     links: dict[str, list[str]] = {}
     for x in record.dbxrefs or []:
         k, _, v = str(x).partition(":")

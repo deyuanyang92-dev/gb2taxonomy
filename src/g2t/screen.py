@@ -54,6 +54,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from g2t._argparse import ArgumentParser
+
 logger = logging.getLogger("g2t.screen")
 
 FAST = {"coi", "cox2", "cox3", "16s", "12s", "cob", "nd1", "nd2", "nd3", "nd4", "nd4l", "nd5", "nd6", "atp6", "atp8",
@@ -130,7 +132,8 @@ def profile(seqs: list[str]) -> np.ndarray:
         fwd, rev = _windows(s, 5)
         x[n] = np.bincount(fwd.astype(np.int64), minlength=1024) + np.bincount(rev.astype(np.int64), minlength=1024)
     norm = np.linalg.norm(x, axis=1, keepdims=True)
-    return x / np.where(norm == 0, 1, norm)
+    unit: np.ndarray = x / np.where(norm == 0, 1, norm)
+    return unit
 
 
 def genus_of(organism: str, genus: str = "") -> str:
@@ -357,7 +360,7 @@ def pipeline_step(inputs: list[str], out_root: str | Path) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="g2t-screen", description=__doc__.split("\n\n")[0],
+    p = ArgumentParser(prog="g2t-screen", description=__doc__.split("\n\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("-i", "--input", nargs="+", required=True, help="GenBank files or folders (with sequences)")
     p.add_argument("--g2t", required=True, metavar="DIR", help="output folder of the g2t run on these records")
@@ -454,7 +457,8 @@ def _verdict(a, kmer: pd.DataFrame, do_blast: bool) -> None:
     print(f"\nverdict layers used: {', '.join(layers)}")
     print(f"verdict: {v.verdict.value_counts().to_dict()}; {d}/verdict.csv")
     c = v["flag"].value_counts().to_dict()
-    print(f"\nCHECK {c.get('CHECK', 0)} | OK {c.get('OK', 0)} | NA {c.get('NA', 0)}  (CHECK = 请人工查看, 不等于确认污染)")
+    print(f"\nCHECK {c.get('CHECK', 0)} | OK {c.get('OK', 0)} | NA {c.get('NA', 0)}"
+          "  (CHECK = 请人工查看, 不等于确认污染)")
     if "blast" not in ran:
         print("提示: 未运行 BLAST (--blast-db), 微生物 / 非目标序列只能由声明的分类间接判断")
     else:

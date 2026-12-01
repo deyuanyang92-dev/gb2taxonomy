@@ -47,6 +47,8 @@ from typing import Any, Optional
 
 import pandas as pd
 
+from g2t._argparse import ArgumentParser
+
 UA = "g2t-cite (gb2taxonomy; https://github.com/deyuanyang92-dev/gb2taxonomy)"
 CROSSREF = "https://api.crossref.org/works"
 # Crossref types that are papers (not "component" = figure/table of a paper, "peer-review", "dataset" ...)
@@ -430,7 +432,7 @@ def run(inputs: list[str], output: str, search: SearchFn | None = None, delay: f
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(
+    p = ArgumentParser(
         prog="g2t-cite",
         description="Find the published paper (Crossref) of GenBank records still marked 'Unpublished'.",
         formatter_class=argparse.RawDescriptionHelpFormatter,

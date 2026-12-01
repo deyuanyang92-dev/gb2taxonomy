@@ -39,8 +39,29 @@ class TestBuildQuery:
         q, tag = build_query("37891", DownloadOptions())
         assert tag == "markers"
         assert q.startswith("txid37891[Organism:exp]")
-        for x in ("NOT wgs[filter]", "NOT biomol_mrna[PROP]", "NOT srcdb_refseq_model[PROP]", "NOT refseq[filter]"):
+        for x in ("NOT wgs[filter]", "NOT biomol_mrna[PROP]", "NOT srcdb_refseq_model[PROP]"):
             assert x in q
+        assert "NOT refseq[filter]" not in q  # RefSeq (NC_) copies are kept by default
+
+    def test_no_refseq(self):
+        q, tag = build_query("1", DownloadOptions(include_refseq=False))
+        assert "NOT refseq[filter]" in q and "NOT srcdb_refseq_model[PROP]" in q
+        assert tag == "markers-no-refseq" or "no-refseq" in tag
+        q, tag = build_query("1", DownloadOptions(mitogenome=True, include_refseq=False))
+        assert tag == "no-refseq_mitogenome" or ("no-refseq" in tag and "mitogenome" in tag)
+        _, tag = build_query("1", DownloadOptions(mitogenome=True))
+        assert tag == "mitogenome"  # default tags are unchanged
+
+    def test_cli_flags(self):
+        import argparse
+
+        from g2t.download import add_selection_args
+
+        p = argparse.ArgumentParser()
+        add_selection_args(p)
+        assert not p.parse_args([]).no_refseq
+        assert p.parse_args(["--no-refseq"]).no_refseq
+        assert p.parse_args(["--include-refseq"]).include_refseq  # accepted, no-op
 
     def test_all(self):
         q, tag = build_query("1", DownloadOptions(all=True))
@@ -65,7 +86,7 @@ class TestBuildQuery:
         assert "tsa" not in q.lower() and tag == "incl-tsa"
 
     def test_includes_and_custom(self):
-        opts = DownloadOptions(include_wgs=True, include_refseq=True, query="Russia[Country]", tag="x")
+        opts = DownloadOptions(include_wgs=True, query="Russia[Country]", tag="x")
         q, tag = build_query("1", opts)
         assert "wgs[filter]" not in q and "NOT refseq[filter]" not in q
         assert "AND (Russia[Country])" in q and tag == "x"

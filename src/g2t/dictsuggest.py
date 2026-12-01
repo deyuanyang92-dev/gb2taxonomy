@@ -2,7 +2,7 @@
 
 verify finds records whose DEFINITION the dictionary did not recognise but whose sequence proves the gene
 (verdict "new"). This module collects the gene wording of those titles. The result is only a suggestion:
-check it, then use dict_suggestions.txt with g2t-classify --path_dict."""
+check it, then use dict_suggestions.txt with g2t-classify --path-dict."""
 
 from __future__ import annotations
 
@@ -126,7 +126,7 @@ def suggest(verify_df: pd.DataFrame, g2t_dir: str | Path, gene_dict: dict[str, l
 
 def write_suggestions(df: pd.DataFrame, out_dir: str | Path) -> tuple[Path, Path | None]:
     """dict_suggestions.csv (all rows) and dict_suggestions.txt (status add only, ``gene: a, b`` lines,
-    readable by g2t-classify --path_dict). No txt when nothing is addable."""
+    readable by g2t-classify --path-dict). No txt when nothing is addable."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     csv = out / "dict_suggestions.csv"

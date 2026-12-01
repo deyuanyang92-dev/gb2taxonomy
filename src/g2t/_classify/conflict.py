@@ -105,8 +105,12 @@ def _conflict_mito(
             notes.append(f"Mitochondrial multi-match ({len(genes)}) + Length>={mt_min} -> reassigned to mtgenome")
         else:
             conflict = True
-            conflict_reason = f"Mitochondrial multi-match ({len(genes)}) but length {length_val}<{mt_min}"
-            notes.append("Mitochondrial multi-match but insufficient length, kept original + flagged")
+            if mt_min is not None and length_val < mt_min:
+                why = f"length {length_val}<{mt_min}"
+            else:
+                why = "title lacks 'genome'"
+            conflict_reason = f"Mitochondrial multi-match ({len(genes)}) but {why}"
+            notes.append(f"Mitochondrial multi-match but {why}, kept original + flagged")
         return resolved, conflict, conflict_reason, notes
 
     if len(genes) == 2:

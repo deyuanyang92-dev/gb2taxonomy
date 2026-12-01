@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Download the GenBank records of a taxon from NCBI nuccore (g2t step 0).
 
-Default selection ("markers"): no WGS contigs, mRNA, RefSeq, or nuclear records > 100 kb.
+Default selection ("markers"): no WGS contigs, mRNA, TSA, RefSeq models, or nuclear records > 100 kb.
+RefSeq records (NC_ copies of INSDC records) are kept; --no-refseq leaves them out (tag part "no-refseq").
 Records are kept by accession.version in a SQLite store (or only in the batch files with
 --no-store); a run fetches only records it does not have, --since limits the NCBI query to
 records modified since the last run. Output: <out>/<tag>/batch_NNNN.gb, accessions.tsv,
@@ -28,6 +29,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
+from g2t._argparse import ArgumentParser
 from g2t.ncbi_genes import GENES, MITO_ALL, MITO_GENES, NUCLEAR_GENES, PLASTID_GENES, canon, clause
 from g2t.recstore import DirStore, RecordStore, iter_records
 
@@ -65,7 +67,7 @@ class DownloadOptions:
     include_wgs: bool = False
     include_mrna: bool = False
     include_tsa: bool = False  # transcriptome shotgun assembly contigs (Phyllodocida: 86% of all records)
-    include_refseq: bool = False
+    include_refseq: bool = True  # NC_ copies are kept by default; organize pairs them with their source record
     include_large: bool = False
     since: str = ""  # "" = full list; "auto" = last download date; or YYYY-MM-DD ([MDAT] incremental)
     no_store: bool = False  # keep records only in the selection's batch files (no SQLite store)
@@ -189,10 +191,11 @@ def build_query(taxid: str, o: DownloadOptions) -> tuple[str, str]:
                 ("wgs", o.include_wgs),
                 ("mrna", o.include_mrna),
                 ("tsa", o.include_tsa),
-                ("refseq", o.include_refseq),
             )
             if on
         ]
+        if not o.include_refseq:
+            tag.append("no-refseq")
     if o.mitogenome:
         q.append(MITOGENOME)
         tag.append("mitogenome")
@@ -484,7 +487,7 @@ def audit_checks(taxid: str, term: str, o: DownloadOptions) -> list[tuple[str, s
     base = f"txid{taxid}[Organism:exp]"
     sel = f"({term})"
     checks = [("excluded", f"{base} NOT {sel}", False)]
-    # suspects keep the default exclusions: a RefSeq copy (NC_) of a mitogenome is not a missed record
+    # suspects keep the active exclusions (with --no-refseq a RefSeq copy (NC_) of a mitogenome is not a missed record)
     keep = "" if o.all else "".join(
         f" NOT {prop}" for on, prop in (
             (o.include_wgs, "wgs[filter]"), (o.include_mrna, "biomol_mrna[PROP]"),
@@ -911,7 +914,9 @@ def add_selection_args(p: argparse.ArgumentParser) -> None:
     g.add_argument("--include-wgs", action="store_true", help="keep WGS contigs")
     g.add_argument("--include-mrna", action="store_true", help="keep mRNA records")
     g.add_argument("--include-tsa", action="store_true", help="keep transcriptome shotgun assembly (TSA) contigs")
-    g.add_argument("--include-refseq", action="store_true", help="keep RefSeq records")
+    g.add_argument("--no-refseq", action="store_true",
+                   help="leave out RefSeq records (NC_ copies); default: kept, organize pairs them with their source")
+    g.add_argument("--include-refseq", action="store_true", help="no-op, kept for compatibility (default: kept)")
     g.add_argument(
         "--include-large",
         action="store_true",
@@ -982,7 +987,7 @@ def options_from_args(a: argparse.Namespace) -> DownloadOptions:
         include_wgs=a.include_wgs,
         include_mrna=a.include_mrna,
         include_tsa=a.include_tsa,
-        include_refseq=a.include_refseq,
+        include_refseq=not a.no_refseq,
         include_large=a.include_large,
         since=a.since,
         no_store=a.no_store,
@@ -1007,7 +1012,7 @@ Re-running skips records already downloaded. Exit status 1 if records failed."""
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(
+    p = ArgumentParser(
         prog="g2t-download",
         description="Download GenBank records of a taxon from NCBI.",
         formatter_class=argparse.RawDescriptionHelpFormatter,

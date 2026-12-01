@@ -63,6 +63,8 @@ from typing import Any
 
 import pandas as pd
 
+from g2t._argparse import ArgumentParser
+
 logger = logging.getLogger("g2t.verify")
 
 BARRNAP = "https://raw.githubusercontent.com/tseemann/barrnap/f843d17d39561eda7ce27cc43e3c6a8104aeb9ce/db/"  # tag 0.9
@@ -710,8 +712,8 @@ def verify(inputs: list[str], g2t_dir: str, out_dir: str, models: list[Path] | N
     t = pd.DataFrame(rows, columns=["accession", "organism", "length", "g2t_status", "g2t_type", "sequence_type",
                                     "verdict", "regions", "strand"])
     if protein:
-        every = {a: (o, s) for a, o, s in read_sequences(inputs, set(status["acc_base"]))}
-        t = _protein_step(t, recs, stat, gtype, out, cpus, inputs, every)
+        all_seqs = {a: (o, s) for a, o, s in read_sequences(inputs, set(status["acc_base"]))}
+        t = _protein_step(t, recs, stat, gtype, out, cpus, inputs, all_seqs)
     t.to_csv(out / "verify.csv", index=False)
     rd = out / "regions"
     rd.mkdir(exist_ok=True)
@@ -879,7 +881,7 @@ def describe(t: pd.DataFrame) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="g2t-verify", description=__doc__.split("\n\n")[0],
+    p = ArgumentParser(prog="g2t-verify", description=__doc__.split("\n\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog="examples:\n  g2t-verify -i gb/markers --g2t out -o verify\n"
                                        "  g2t-verify -i gb/markers --g2t out -o verify --models my_rrna.hmm")
@@ -900,7 +902,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--suggest-dict", action="store_true",
                    help="write dict_suggestions.csv and .txt to the output folder: gene wordings of titles the "
                         "dictionary missed but the sequence proves (verdict new). Suggestions only, check them "
-                        "before g2t-classify --path_dict")
+                        "before g2t-classify --path-dict")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     import time

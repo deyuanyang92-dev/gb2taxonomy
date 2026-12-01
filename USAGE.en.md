@@ -23,50 +23,21 @@ In taxonomy and phylogenetics, several gene markers (e.g. COI, 16S, 18S) are oft
 
 ## Installation
 
-### Option 1: use an existing environment (recommended)
-
-If your environment already has pandas, biopython, openpyxl and pyyaml, install directly (pip adds any that are missing):
+Python ≥ 3.9. One command in the gb2taxonomy folder; pip installs the dependencies:
 
 ```bash
-pip install -e /path/to/gb2taxonomy
+cd gb2taxonomy
+pip install -e ".[report]"      # [report] adds matplotlib + plotly for g2t mitostats; plain: pip install -e .
+g2t                             # lists every command and a quick start
 ```
 
-### Option 2: create a new environment
+For a separate environment, first run `conda create -n g2t python=3.12 -y && conda activate g2t`.
 
-```bash
-# with mamba (recommended)
-mamba create -n g2t python=3.10 -y
-mamba activate g2t
-pip install -e /path/to/gb2taxonomy
+Every function is reached through `g2t`: `g2t download …`, `g2t run …`, `g2t verify …`, `g2t mitostats …`; `g2t <command> --help` shows its options. The old names (`g2t-download`, `g2t-verify`, …) still work, and `g2t -i … -o …` is still `g2t run -i … -o …`. Options are written with hyphens (`--max-tasks`); the old underscore spelling (`--max_tasks`) is still accepted.
 
-# or with conda
-conda create -n g2t python=3.10 -y
-conda activate g2t
-pip install -e /path/to/gb2taxonomy
+ete3 is not needed: Class/Order/Family/Genus are looked up in NCBI Taxonomy by TaxonID and cached in `gb_metadata/taxonomy_cache.json`.
 
-# or with pip + venv
-python -m venv g2t_env
-source g2t_env/bin/activate  # Linux/Mac
-# g2t_env\Scripts\activate   # Windows
-pip install -e /path/to/gb2taxonomy
-```
-
-### Option 3: install the dependencies only
-
-```bash
-pip install pandas biopython openpyxl pyyaml
-```
-
-### Check the installation
-
-```bash
-g2t --help
-g2t --version
-```
-
-If a dependency is missing, the program says how to install it. Every command (`g2t`, `g2t-download`, `g2t-extract`, `g2t-classify`, `g2t-voucher`, `g2t-reconcile`, `g2t-organize`, `g2t-curate`) prints its version with `--version`.
-
----
+`pip show g2t | grep Editable` shows which folder `g2t` runs from.
 
 ## Quick start
 
@@ -97,7 +68,7 @@ Diagrams (in Chinese): the parts of a GenBank record, the pipeline flowchart and
 
 ### Step 0: download
 
-Downloads GenBank records of a taxon from NCBI. By default only "marker" records are downloaded: WGS contigs, mRNA, TSA (transcriptome shotgun assembly) contigs and RefSeq records (predicted models, and NC_ and other copies that duplicate INSDC records) are excluded. In large taxa these classes often make up more than 95% of the records and are of no use for a multi-gene table.
+Downloads GenBank records of a taxon from NCBI. By default only "marker" records are downloaded: WGS contigs, mRNA, TSA (transcriptome shotgun assembly) contigs and RefSeq predicted models are excluded. In large taxa these classes often make up more than 95% of the records and are of no use for a multi-gene table. RefSeq NC_ and other copies that duplicate INSDC records are kept by default (`--no-refseq` leaves them out; `--include-refseq` is still accepted and does nothing); organize puts a copy in the same specimen row as its source record (see `--refseq`).
 
 ```bash
 g2t-download -t Priapulidae -o gb_out --dry-run                # taxon composition (WGS, mRNA, TSA, …) + records per gene + query
@@ -161,7 +132,7 @@ g2t-classify -i final.csv -o /path/to/out
 
 A multi-region rRNA record whose Definition names both an ITS and 18S or 28S (e.g. "small subunit ribosomal RNA gene and internal transcribed spacer 1", "internal transcribed spacer 2 and large subunit ribosomal RNA gene") gets every type it covers, e.g. `gene_type` `18s,its1-its2` or `28s,its1-its2`; `Assignment_reason` notes "multi-region rDNA". A complete 18S–28S record stays `18-28s`.
 
-A mitochondrial record matching several genes becomes `mtgenome` only if its title names a genome ("mitochondrion, complete genome", "mitochondrial genome"; a bare "complete sequence" is not enough); otherwise it keeps the genes and is flagged. A circular record becomes the genome of its compartment (plastid → `plastome`, otherwise `mtgenome`). In plants (Viridiplantae, or any plastid record), a second-round match to a gene of another compartment is dropped (plastid 16S is not mitochondrial `16s`, mitochondrial rrn26 is not `28s`); in animals the gene is kept and the record flagged.
+A mitochondrial record matching several genes becomes `mtgenome` only if its title names a genome ("mitochondrion, complete genome", "mitochondrial genome"; a bare "complete sequence" is not enough); a mitochondrial record of at least 10 kb (non-plant) is `mtgenome` whatever its title says (OR637230 listed 15 genes without the word "genome"); a shorter record keeps the genes and is flagged. A circular record becomes the genome of its compartment (plastid → `plastome`, otherwise `mtgenome`). In plants (Viridiplantae, or any plastid record), a second-round match to a gene of another compartment is dropped (plastid 16S is not mitochondrial `16s`, mitochondrial rrn26 is not `28s`); in animals the gene is kept and the record flagged.
 
 **Output file**: `assigned_genes_types_all.csv`
 
@@ -209,10 +180,10 @@ Decision: strong evidence → merged (high); ≥2 moderate items → merged (med
 A voucher can be a lot or a herbarium sheet: if records under one voucher carry different isolates and the same gene (MCZ 70173: 7 COI), each isolate becomes its own row, and `match_evidence` notes "one voucher, several individuals". The reconciled key uses the most frequent organism name of the merged records.
 
 ```bash
-g2t-reconcile -i updated_species_voucher.csv -o /path/to/out [--min_confidence high]
+g2t-reconcile -i updated_species_voucher.csv -o /path/to/out [--min-confidence high]
 ```
 
-Output: `reconciled_species_voucher.csv` (new columns species_voucher_g2t / voucher_core / match_basis / match_confidence / match_evidence) and `reconcile_report.csv` (evidence and decision for every candidate pair). The step is on by default in the full pipeline; `g2t --skip_reconcile` turns it off, and `--reconcile_min_confidence high` merges on strong evidence only.
+Output: `reconciled_species_voucher.csv` (new columns species_voucher_g2t / voucher_core / match_basis / match_confidence / match_evidence) and `reconcile_report.csv` (evidence and decision for every candidate pair). The step is on by default in the full pipeline; `g2t --skip-reconcile` turns it off, and `--reconcile-min-confidence high` merges on strong evidence only.
 
 ---
 
@@ -237,7 +208,9 @@ Each cell holds the LocusID of that specimen's sequence for that gene; several s
 
 **Output file**: `organized_species_voucher.csv`
 
-**Split by family (or order, genus)**: `g2t ... --split_by Family --drop_empty_gene_columns` also writes one matrix per family to
+**RefSeq copies (`--refseq {both,original,refseq}`, default `both`)**: the COMMENT of a RefSeq record (accession with `_`, e.g. NC_064058) names the record it copies ("identical to KT726960" or "derived from X"); `g2t-extract` writes the source accession to the column `refseq_source`. Organize puts a RefSeq row whose source is in the table into the specimen row of its source, so the specimen is not counted twice. `both` writes both LocusIDs (original first, then RefSeq); `original` drops the RefSeq copy; `refseq` drops the source record. The column `refseq_copies` lists the pairs (`NC_x=SOURCE`). The old `--mtgenome-prefer-nc yes` is deprecated and means `--refseq refseq`.
+
+**Split by family (or order, genus)**: `g2t ... --split-by Family --drop-empty-gene-columns` also writes one matrix per family to
 `organized_genes/by_Family/` (same columns as the full matrix) and `_summary.csv` (specimens, species, specimens with >= 2 genes,
 specimens per gene); rows without a family go to `unassigned_Family.csv`.
 
@@ -385,7 +358,7 @@ The protein check now covers all records: typed records are checked too (agree /
 
 Protein check of untyped records (default; `--no-protein` switches it off): unmatched and filtered records are translated in six frames (genetic code from the record's CDS /transl_table, else 11 for plastids, 2 for vertebrates, 5 (invertebrate mitochondrial) otherwise; stops as X) and searched with 24 Pfam models (bundled `data/marker_pfam.hmm.gz`) at each model's gathering threshold. An unmatched record hitting a gene-specific model (COX1, COX2, COX3, Cytochrome_B, NADH_dehy, ATP-synt_A, ...) is typed (verdict `new`); filtered records and hits of shared models only (Proton_antipo: ND2/ND4/ND5; Histone; GTP_EFTU) are listed as candidates for a manual check. Output: `unlabeled_check.csv`. On 3,839 records of five families: COI 1,667/1,667, ATP6 82/82, CYTB 58/58, COX3 9/9 found, 0 false hits on non-protein records; ND4/ND5 fragments are candidates only. Details: [docs/evaluation/completeness.md](docs/evaluation/completeness.md).
 
-Dictionary suggestions (`--suggest-dict`): the gene wordings of titles of records with verdict `new` (the sequence proves the gene, the dictionary did not recognise the title) are collected into `dict_suggestions.csv` (all rows: status, reason, n_records, in_dict, collides_with, accessions) and `dict_suggestions.txt` (status `add` only, `gene: phrase 1, phrase 2` per line). Suggestions only; check them, then `g2t-classify --path_dict dict_suggestions.txt`. Status `check` reasons: no gene name in the title, several genes, already in the dictionary, collides with assigned records of another gene, too generic. Verdict `different` is never suggested (the submitter wrote it wrongly; it is not a synonym). With `--no-protein` only rRNA evidence is used. Records g2t filtered (e.g. shorter than 150 bp) are marked `check` with the reason "filtered by g2t, not a dictionary gap": the dictionary did not miss them.
+Dictionary suggestions (`--suggest-dict`): the gene wordings of titles of records with verdict `new` (the sequence proves the gene, the dictionary did not recognise the title) are collected into `dict_suggestions.csv` (all rows: status, reason, n_records, in_dict, collides_with, accessions) and `dict_suggestions.txt` (status `add` only, `gene: phrase 1, phrase 2` per line). Suggestions only; check them, then `g2t-classify --path-dict dict_suggestions.txt`. Status `check` reasons: no gene name in the title, several genes, already in the dictionary, collides with assigned records of another gene, too generic. Verdict `different` is never suggested (the submitter wrote it wrongly; it is not a synonym). With `--no-protein` only rRNA evidence is used. Records g2t filtered (e.g. shorter than 150 bp) are marked `check` with the reason "filtered by g2t, not a dictionary gap": the dictionary did not miss them.
 
 - **Verdicts**: agree; partly (e.g. the title names 28S, but the sequence holds only ITS); different (another rRNA); no_hit (rRNA by title, but no model matches); unverifiable (spacer only, nothing to place it by); new (unmatched by g2t, but an rRNA).
 - **Output**: `verify.csv` and `regions/*.fa` (sequences cut by region).
@@ -454,18 +427,18 @@ gene_types:
 Or use an external dictionary:
 
 ```bash
-g2t-classify -i input.csv -o output --path_dict custom_dict.txt
+g2t-classify -i input.csv -o output --path-dict custom_dict.txt
 ```
 
-`--path_dict` accepts `.txt` (one line per gene: `new_gene: synonym 1, synonym 2`), `.csv` (columns `gene,synonyms`, synonyms separated by commas) or `.py` (a variable `gene_dict`); `.yaml` is not accepted. The entries are added to the built-in dictionary.
+`--path-dict` accepts `.txt` (one line per gene: `new_gene: synonym 1, synonym 2`), `.csv` (columns `gene,synonyms`, synonyms separated by commas) or `.py` (a variable `gene_dict`); `.yaml` is not accepted. The entries are added to the built-in dictionary.
 
-A new gene type must also be listed in `g2t-classify --mtgenes_list` or `--ntgenes_list` (otherwise it is matched only in the second round, without a per-gene length range) and in `g2t-organize --gene_order` (otherwise it gets no column in the matrix). The `g2t` pipeline command does not pass these options, so run Steps 2 and 4 separately.
+A new gene type must also be listed in `g2t-classify --mtgenes-list` or `--ntgenes-list` (otherwise it is matched only in the second round, without a per-gene length range) and in `g2t-organize --gene-order` (otherwise it gets no column in the matrix). The `g2t` pipeline command does not pass these options, so run Steps 2 and 4 separately.
 
 ### Q: How do I run only some of the steps?
 
 ```bash
-g2t -i input -o output --skip_extract    # skip Step 1
-g2t -i input -o output --skip_classify   # skip Step 2
+g2t -i input -o output --skip-extract    # skip Step 1
+g2t -i input -o output --skip-classify   # skip Step 2
 ```
 
 ### Q: What if a dependency is reported missing?
@@ -500,8 +473,8 @@ The pipeline (`g2t`) writes `OUT/g2t_run.json` with the date, the command, the v
 ## Limitations and known issues
 
 1. **Gene type is assigned from the whole DEFINITION line.** A multi-region rRNA record such as "18S … ITS1" or "ITS2 … 28S" is placed in every column it covers (`18s,its1-its2`, `28s,its1-its2`): the same accession appears in both columns and stands for the whole record, not for the separate region. Records that match other combinations of genes get all matched types (e.g. `16s,coi`, `28s,h3`) and `Conflict=True` (`Conflict_reason` "Multiple candidates…"); a mitochondrial record matching more than two genes and ≥3,000 bp long becomes `mtgenome` only if its title names a genome. See [BUGS.md](BUGS.md).
-2. **Sequences are not cut into genes.** The accession of a mitochondrial genome (`mtgenome`) is copied into all mitochondrial gene columns (coi, 16s, 12s, cob, cox2, cox3, nd1–nd6, nd4l, atp6, atp8), that of a plastome into all plastid gene columns, and that of an 18S–ITS–28S record (`18-28s`) into 18s, 28s and its1-its2, **whether or not the record actually annotates that gene** (e.g. FN689349 has no 12S annotation but appears in the 12s column). Restrict the columns with `g2t-organize --mtgenome_includes coi 16s`. No per-gene sequence is extracted; this has to be done separately before alignment.
-3. **Length filter.** By default, records outside 150–50,000 bp (and records without a length or with a duplicate LocusID) are removed before classification. They are not lost silently: each is listed in `filtered_records.csv` with the reason, and `record_status.csv` gives every input record exactly one status. To classify them as well, widen all three ranges: `g2t-classify … --length_range2_all 1:1000000 --length2_mtgenes 1:1000000 --length2_ntgenes 1:1000000`.
+2. **Sequences are not cut into genes.** The accession of a mitochondrial genome (`mtgenome`) is copied into all mitochondrial gene columns (coi, 16s, 12s, cob, cox2, cox3, nd1–nd6, nd4l, atp6, atp8), that of a plastome into all plastid gene columns, and that of an 18S–ITS–28S record (`18-28s`) into 18s, 28s and its1-its2, **whether or not the record actually annotates that gene** (e.g. FN689349 has no 12S annotation but appears in the 12s column). Restrict the columns with `g2t-organize --mtgenome-includes coi 16s`. No per-gene sequence is extracted; this has to be done separately before alignment.
+3. **Length filter.** By default, records outside 150–50,000 bp (and records without a length or with a duplicate LocusID) are removed before classification. They are not lost silently: each is listed in `filtered_records.csv` with the reason, and `record_status.csv` gives every input record exactly one status. To classify them as well, widen all three ranges: `g2t-classify … --length-range2-all 1:1000000 --length2-mtgenes 1:1000000 --length2-ntgenes 1:1000000`.
 4. **Only 41 gene types, matched by keywords.** Other loci (nuclear protein-coding genes, microsatellites, Hox genes, etc.) go to `unmatched_sequences.csv` unless added to the gene dictionary (see the FAQ on custom gene types). Specimen identifiers in the DEFINITION (`isolate CO2`, `voucher COI-12`) and the English word "its" are ignored, and several look-alikes are excluded (16S rRNA methyltransferase, histone H3 lysine/demethylase, elongation factor-1 beta/gamma). Keyword matching can still fail on unusual wording.
 5. **Vouchers and metadata.** Step 3 merges records of one species whose voucher strings are identical, without further checks; two different specimens that happen to share a number are merged by mistake. Step 3b also merges identical identifiers (ignoring case and punctuation, in any identifier field) of one genus deposited under different names (*Bathykurila* sp. / *Bathykurila* sp. AH-2023); if both groups contain the same gene, only with the same date or coordinates; identical vouchers in different genera stay apart and are flagged in `match_evidence`. Step 3b depends on the metadata submitted to GenBank: without a shared publication, date, coordinates or collector, different spellings of one voucher are not merged (it errs on the side of not merging). When both groups already contain the same gene, a shared publication is not enough; the pair is flagged instead. Identifiers that differ only by a lot or sub-sample ending (`CE438` / `CE438_2`) or by the institution, collector or sample code around the number (`USNM 123456` / `MCZ 123456`) are treated as different specimens. In the matrix, locality, date and other metadata are taken column by column from the first record of the specimen that has a value, so they may come from different records; `Conflict` is True if any record was flagged as a conflict.
 6. **Species names are used as submitted.** They are not checked against WoRMS, NCBI synonyms or other taxonomic authorities; misidentifications and outdated names stay as they are unless corrected in Step 5.

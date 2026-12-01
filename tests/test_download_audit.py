@@ -28,8 +28,8 @@ def _keys(o):
 
 
 def test_audit_checks_per_selection():
-    assert _keys(DownloadOptions()) == [
-        "excluded", "excluded_wgs", "excluded_mrna", "excluded_tsa", "excluded_refseq", "excluded_large"]
+    assert _keys(DownloadOptions()) == ["excluded", "excluded_wgs", "excluded_mrna", "excluded_tsa", "excluded_large"]
+    assert "excluded_refseq" in _keys(DownloadOptions(include_refseq=False))
     assert "suspect_mitogenome" in _keys(DownloadOptions(mitogenome=True))
     assert "excluded_large" not in _keys(DownloadOptions(mitogenome=True))
     k = _keys(DownloadOptions(mito=True))
@@ -42,10 +42,10 @@ def test_audit_checks_per_selection():
 def test_suspects_keep_default_exclusions():
     q = dict((k, q) for k, q, _ in audit_checks("1", "Q", DownloadOptions(mitogenome=True)))["suspect_mitogenome"]
     assert q.startswith("txid1[Organism:exp]") and q.endswith("NOT (Q)")
-    assert "NOT refseq[filter]" in q and "NOT wgs[filter]" in q  # NC_ copies are not missed records
+    assert "NOT wgs[filter]" in q and "NOT refseq[filter]" not in q
     q = dict((k, q) for k, q, _ in audit_checks(
-        "1", "Q", DownloadOptions(mitogenome=True, include_refseq=True)))["suspect_mitogenome"]
-    assert "NOT refseq[filter]" not in q
+        "1", "Q", DownloadOptions(mitogenome=True, include_refseq=False)))["suspect_mitogenome"]
+    assert "NOT refseq[filter]" in q  # with --no-refseq NC_ copies are not missed records
 
 
 def test_audit_selection_lists_suspects(monkeypatch):

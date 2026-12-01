@@ -7,7 +7,6 @@ Builds unified species_voucher identifiers from gene assignment results.
 
 from __future__ import annotations
 
-import argparse
 import os
 import sys
 import time
@@ -15,6 +14,7 @@ import warnings
 
 import pandas as pd
 
+from g2t._argparse import ArgumentParser, hyphenate
 from g2t.utils import (
     StepResult,
     build_col_lookup,
@@ -314,87 +314,87 @@ def build_species_vouchers(
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(
+    parser = ArgumentParser(
         description="Species Voucher Builder: generate primary_voucher and updated voucher identifiers."
     )
     parser.add_argument("-i", "--input", "--file", required=True, help="Input file (xlsx/xls/csv/tsv/txt)")
     parser.add_argument("-o", "--out", required=True, help="Output directory")
     parser.add_argument("--quiet", action="store_true", help="Quiet mode (suppress console output)")
-    parser.add_argument("--log_file", default="", help="Log file path")
+    parser.add_argument("--log-file", default="", help="Log file path")
 
     parser.add_argument(
-        "--normalize_column_names",
+        "--normalize-column-names",
         type=str2bool,
         default=False,
         help="Replace column name spaces with underscores; case is preserved (default False)",
     )
     parser.add_argument(
-        "--fill_haplotype",
-        "--if_write_haplotype_into_new_species_voucher",
+        "--fill-haplotype",
+        "--if-write-haplotype-into-new-species-voucher",
         type=str2bool,
         default=DEFAULT_FILL_HAPLOTYPE,
         help=f"Fill empty primary_voucher with haplotype (default {DEFAULT_FILL_HAPLOTYPE})",
     )
     parser.add_argument(
-        "--columns_to_combine",
-        "--which_columes_want_combine",
+        "--columns-to-combine",
+        "--which-columes-want-combine",
         default=",".join(DEFAULT_VOUCHER_COLUMNS),
         help="Columns used to generate primary_voucher, in priority order",
     )
     parser.add_argument(
-        "--fallback_column",
-        "--which_volumn_write2_still_empty_species_voucher",
+        "--fallback-column",
+        "--which-volumn-write2-still-empty-species-voucher",
         default="ACCESSION",
         help="Fallback column to fill empty primary_voucher",
     )
     parser.add_argument(
-        "--combine_species_name",
-        "--if_species_voucher_combine_species_name",
+        "--combine-species-name",
+        "--if-species-voucher-combine-species-name",
         type=str2bool,
         default=True,
         help="Combine species name with primary_voucher",
     )
     parser.add_argument(
-        "--primary_voucher_column_name",
-        "--name_of_pse_species_voucher",
+        "--primary-voucher-column-name",
+        "--name-of-pse-species-voucher",
         default="species_voucher_pse",
         help="Column name for the primary voucher identifier",
     )
     parser.add_argument(
-        "--updated_voucher_column_name",
-        "--name_of_upated_speces_voucher",
+        "--updated-voucher-column-name",
+        "--name-of-upated-speces-voucher",
         default="species_voucher_new",
         help="Column name for the updated voucher identifier",
     )
     parser.add_argument(
-        "--species_name_column",
-        "--which_colum_is_species_name",
+        "--species-name-column",
+        "--which-colum-is-species-name",
         default="organism",
         help="Column containing species names",
     )
     parser.add_argument(
-        "--simple_csv_columns",
-        "--which_volumns_you_want_for_simple_csv",
+        "--simple-csv-columns",
+        "--which-volumns-you-want-for-simple-csv",
         default="LocusID,Length,Definition,organism,TaxonID,specimen_voucher,species_voucher_new,species_voucher_pse,isolate,strain",
         help="Columns to include in the simple output CSV",
     )
     parser.add_argument(
-        "--generate_simple_csv",
-        "--if_generate_simple_csv",
+        "--generate-simple-csv",
+        "--if-generate-simple-csv",
         type=str2bool,
         default=True,
         help="Generate simple CSV output",
     )
     parser.add_argument(
-        "--generate_frequency_groups",
-        "--if_generate_sorted_group",
+        "--generate-frequency-groups",
+        "--if-generate-sorted-group",
         type=str2bool,
         default=True,
         help="Generate frequency group files (occurrences 2-8)",
     )
     parser.add_argument(
-        "--combine_order",
-        "--set_combine_order_for_species_voucher_new",
+        "--combine-order",
+        "--set-combine-order-for-species-voucher-new",
         default="species_name+pse",
         choices=["species_name+pse", "pse+species_name"],
         help="How to combine species name with voucher",
@@ -403,17 +403,17 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     _DEPRECATED_FLAGS = {
-        "--which_columes_want_combine": "--columns_to_combine",
-        "--which_volumn_write2_still_empty_species_voucher": "--fallback_column",
-        "--if_species_voucher_combine_species_name": "--combine_species_name",
-        "--name_of_pse_species_voucher": "--primary_voucher_column_name",
-        "--name_of_upated_speces_voucher": "--updated_voucher_column_name",
-        "--which_colum_is_species_name": "--species_name_column",
-        "--which_volumns_you_want_for_simple_csv": "--simple_csv_columns",
-        "--if_generate_sorted_group": "--generate_frequency_groups",
-        "--set_combine_order_for_species_voucher_new": "--combine_order",
+        "--which-columes-want-combine": "--columns-to-combine",
+        "--which-volumn-write2-still-empty-species-voucher": "--fallback-column",
+        "--if-species-voucher-combine-species-name": "--combine-species-name",
+        "--name-of-pse-species-voucher": "--primary-voucher-column-name",
+        "--name-of-upated-speces-voucher": "--updated-voucher-column-name",
+        "--which-colum-is-species-name": "--species-name-column",
+        "--which-volumns-you-want-for-simple-csv": "--simple-csv-columns",
+        "--if-generate-sorted-group": "--generate-frequency-groups",
+        "--set-combine-order-for-species-voucher-new": "--combine-order",
     }
-    check_argv = argv if argv else sys.argv
+    check_argv = {hyphenate(a.split("=", 1)[0]) for a in (argv if argv else sys.argv)}
     for old, new in _DEPRECATED_FLAGS.items():
         if old in check_argv:
             warnings.warn(f"{old} is deprecated, use {new} instead", DeprecationWarning, stacklevel=2)

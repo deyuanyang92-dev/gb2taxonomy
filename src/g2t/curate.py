@@ -31,12 +31,12 @@ CLI:
 
 from __future__ import annotations
 
-import argparse
 import re
 from pathlib import Path
 
 import pandas as pd
 
+from g2t._argparse import ArgumentParser
 from g2t.genes import GENE_ORDER, VOUCHER_GENE_TOKENS
 
 GENE_TOKENS = VOUCHER_GENE_TOKENS  # defined in g2t.genes, shared with reconcile
@@ -675,7 +675,7 @@ def parse_map(items) -> dict:
 
 
 def main(argv: list[str] | None = None) -> None:
-    p = argparse.ArgumentParser(
+    p = ArgumentParser(
         description="Update the NCBI matrix (A) from your own table (B) -> a corrected matrix (C)"
     )
     p.add_argument("-m", "--matrix", required=True, help="matrix A: .xlsx (sheet 'Matrix') / .csv / .tsv")

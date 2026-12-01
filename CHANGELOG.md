@@ -2,6 +2,11 @@
 
 ## 未发布
 
+- **命令入口统一为 `g2t <命令>`，帮助和安装说明重写。** 之前 `g2t --help` 只显示流水线选项，看不到 `g2t-download` 等其他 15 个命令。现在 `g2t` 或 `g2t --help` 按用途分组列出全部命令并给出快速上手示例；`g2t download …`、`g2t run …`、`g2t verify …` 等分别等同于 `g2t-download …` 等（旧命令名照常可用，`g2t -i … -o …` 仍跑流水线）；`g2t help <命令>` 显示该命令的选项；命令名拼错时报 `unknown command` 并列出命令。全部 16 个命令的长选项统一为连字符写法（如 `g2t run --skip-extract`、`g2t extract --max-tasks`、`g2t classify --path-dict`、`g2t organize --gene-order`），帮助只显示连字符写法；旧的下划线写法（`--max_tasks`、`--max_tasks=4`）仍接受，命令行上先改写成连字符再解析，旧脚本不用改。实现在新模块 `g2t/_argparse.py`（所有命令共用的 `ArgumentParser`），测试 `tests/test_option_spelling.py` 检查每个命令的 `--help` 不含下划线选项、两种写法解析结果相同。去掉每个命令启动时的 `Optional dependencies not installed: ete3` 警告（ete3 不是必需的，且在 Python 3.13 上已装也无法导入）；缺必需依赖时只给一条可复制的安装命令，并补查 openpyxl。USAGE 中英文安装一节改为一条命令。`docs/CLI_REFERENCE.md` 现包含全部 16 个命令。测试 `tests/test_cli_commands.py`。
+
+- **RefSeq 拷贝默认保留，并和原始记录放进同一标本行。** 之前默认排除 RefSeq，加 `--include-refseq` 后 NC_ 记录又单独占一行（安娜利达测试集 171 条 NC_ 中 126 条与其来源记录分在两个 species_voucher 行，同一标本被数两次）。现在：① `g2t-download` 默认包含 RefSeq（预测模型 srcdb_refseq_model 仍排除），`--no-refseq` 排除（目录名带 `no-refseq`，默认目录名不变），`--include-refseq` 保留为空操作；② `g2t-extract` 新增列 `refseq_source`，从 COMMENT 的 "identical to X" / "derived from X, Y" 解析来源登录号（无版本号，多个用 ; 连接），非 RefSeq 为空；③ `g2t-organize` / `g2t` 新增 `--refseq {both,original,refseq}`（默认 both）：来源记录在表里的 RefSeq 行并入来源行的 species_voucher；both 两个 LocusID 都写（原始记录在前，RefSeq 在后），original 丢弃 RefSeq 拷贝，refseq 丢弃来源记录；输出新增列 `refseq_copies`（"NC_x=SOURCE"）。`--mtgenome_prefer_nc yes`（及别名 `--mtgenome_dupli_write_nc`）仍可用，等同 `--refseq refseq`，并给出弃用警告。已有的 `markers` 下载目录，其查询变了（不再带 NOT refseq[filter]），下次运行会提示 query changed。
+- **分类：长度 ≥ 10 kb 的线粒体记录（非植物）无论标题怎么写都归为 mtgenome。** OR637230 的标题列了 15 个基因但没有 "genome" 字样，之前不会判为线粒体基因组。同时修正了冲突原因（Conflict_reason）里有误导性的文字。
+
 - `g2t-verify` 的蛋白检查改为对**所有记录**做（原来只查 unmatched / filtered）：已分型记录核对 agree / conflict，并新增 `mito_genome_suspect`——一条记录里命中 ≥4 个不同的线粒体蛋白基因（或长度 ≥10 kb 且 ≥3 个）而 g2t 没把它标成 mtgenome，多半是题名写成单个基因的线粒体基因组。Hesionidae 2,249 条约 6 秒。mtgenome 记录不再因含 12S/16S 被判 `new`。测试 `test_mitogenome_named_as_single_gene_is_suspect`。
 
 - `g2t-verify --suggest-dict`：把序列证明了基因、但标题没被字典认出的记录（verdict 为 new）的标题写法汇总成 `dict_suggestions.csv` 与 `dict_suggestions.txt`（可直接 `g2t-classify --path_dict`，需人工确认）。新模块 `g2t/dictsuggest.py`，测试 `tests/test_dictsuggest.py`。被 g2t 过滤（如长度不足）的记录只标 check，不算字典漏。

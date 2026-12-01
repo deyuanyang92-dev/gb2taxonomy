@@ -175,14 +175,14 @@ def test_query_change_is_flagged(tmp_path, fake):
     fake["list"] = accs("AB", 5)
     download("Priapulidae", str(tmp_path), DownloadOptions(include_large=True, tag="x"), progress=False)
     m = tmp_path / "x" / "manifest.json"
-    m.write_text(m.read_text().replace("NOT refseq[filter]", "NOT refseq[filter] AND old"))
+    m.write_text(m.read_text().replace("NOT wgs[filter]", "NOT wgs[filter] AND old"))
     fake["list"] = accs("AB", 3)
     with pytest.raises(ValueError, match="different query"):
         download("Priapulidae", str(tmp_path), DownloadOptions(include_large=True, tag="x"), progress=False)
     res = download("Priapulidae", str(tmp_path), DownloadOptions(), progress=False)
     assert res.query_changed is False
     d = tmp_path / "markers" / "manifest.json"
-    d.write_text(d.read_text().replace("NOT refseq[filter]", "NOT refseq[filter] AND old"))
+    d.write_text(d.read_text().replace("NOT wgs[filter]", "NOT wgs[filter] AND old"))
     fake["list"] = accs("AB", 2)
     res = download("Priapulidae", str(tmp_path), DownloadOptions(), progress=False)
     assert res.query_changed and res.removed == 1
@@ -259,7 +259,7 @@ def test_download_skips_report_queries_unless_asked(tmp_path, fake, monkeypatch)
     assert len(terms) == 1  # only the selection itself
     terms.clear()
     res = download("Priapulidae", str(tmp_path), DownloadOptions(), progress=False)
-    assert len(terms) == 7 and "excluded" in res.audit  # selection + 6 audit counts
+    assert len(terms) == 6 and "excluded" in res.audit  # selection + 5 audit counts (RefSeq is kept by default)
     terms.clear()
     res = download("Priapulidae", str(tmp_path), DownloadOptions(), progress=False, report=True)
     assert len(terms) > 10 and res.per_gene and res.composition

@@ -47,6 +47,8 @@ from typing import Any
 
 import pandas as pd
 
+from g2t._argparse import ArgumentParser
+
 logger = logging.getLogger(__name__)
 
 CATEGORIES = ["Sanger", "NGS", "Long-read", "Unknown"]
@@ -739,7 +741,7 @@ Spellings and rules: g2t/data/mito_methods.yaml."""
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(
+    p = ArgumentParser(
         prog="g2t-mitostats",
         description="Sequencing technology, assembly programs and publications of mitochondrial genomes.",
         formatter_class=argparse.RawDescriptionHelpFormatter,

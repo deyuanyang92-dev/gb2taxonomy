@@ -163,8 +163,9 @@ def test_split_by_family(tmp_path):
     assert s.loc["unassigned_Family", "specimens"] == 1
 
 
-def test_pipeline_cli_has_drop_empty_option():
+def test_pipeline_cli_has_drop_empty_option(capsys):
     from g2t._cli import main_pipeline
 
     with pytest.raises(SystemExit):
-        main_pipeline(["--help"])
+        main_pipeline(["run", "--help"])
+    assert "--drop-empty-gene-columns" in capsys.readouterr().out

@@ -7,7 +7,7 @@ yaml, to one tuple below (its position is its matrix column) and to ``ncbi_genes
 
 from __future__ import annotations
 
-# order = default column order of the matrix (g2t-organize --gene_order)
+# order = default column order of the matrix (g2t-organize --gene-order)
 MITO_TYPES: tuple[str, ...] = (
     "mtgenome",
     "coi",

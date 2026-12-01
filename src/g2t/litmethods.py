@@ -9,7 +9,6 @@ Results are *suggestions* (``lit_*`` columns), never written over the GenBank-de
 """
 from __future__ import annotations
 
-import argparse
 import html
 import json
 import os
@@ -25,6 +24,7 @@ from typing import Any
 import pandas as pd
 
 from g2t import mitostats as ms
+from g2t._argparse import ArgumentParser
 
 EPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest"
 _MISSING_ASM = {ms.NOT_STATED, "No assembly info in record"}
@@ -38,7 +38,8 @@ def _get(url: str, retries: int = 4) -> bytes:
     for i in range(retries):
         try:
             with urllib.request.urlopen(url, timeout=60) as r:  # noqa: S310 (fixed https host)
-                return r.read()
+                data: bytes = r.read()
+                return data
         except urllib.error.HTTPError as e:
             if e.code not in (429, 500, 502, 503, 504) or i == retries - 1:
                 raise
@@ -169,7 +170,8 @@ def accession_re(acc: str) -> re.Pattern:
 
 
 _SENT = re.compile(r"(?<=[.;])\s+(?=[A-Z(])")
-_DEPOSIT = re.compile(r"submitted|deposit|accession (?:no|number)|registered|available (?:in|at|from|under)|GenBank under|"
+_DEPOSIT = re.compile(r"submitted|deposit|accession (?:no|number)|registered|"
+                      r"available (?:in|at|from|under)|GenBank under|"
                       r"under (?:the )?accession|has been (?:uploaded|released)|were? (?:uploaded|released)|"
                       r"assigned (?:GenBank )?accession|GenBank accession|released assembly|"
                       r"mitochondrial genome\s*\([^)]{0,30}\)\s*was assembled", re.I)
@@ -210,7 +212,8 @@ _NOT_ASM = re.compile(r"alignment|aligned|phylogen|nuclear|primer", re.I)
 
 
 def parse_methods(text: str, mito_paper: bool = True) -> dict[str, str]:
-    """Platform / assemblers named in sequencing- and assembly-context sentences (not in the whole text), with evidence."""
+    """Platform / assemblers named in sequencing- and assembly-context sentences (not in the whole text),
+    with evidence."""
     sents = [x for x in _SENT.split(text) if x]
     plat_s = [x for x in sents if _SEQ_CTX.search(x)]
     plats = ms.sequencing_platforms(" ".join(plat_s))
@@ -251,7 +254,7 @@ def ena_runs(runs: list[str], cache: Cache) -> dict[str, dict[str, str]]:
             got[f[0]] = {"platform": f[1], "model": f[2], "strategy": f[3]}
         for r in part:  # only runs ENA returned are cached: an unknown run may appear later and is asked again
             if r in got:
-                cache.get(f"r:{r}", lambda r=r: got[r])
+                cache.get(f"r:{r}", lambda d=got[r]: d)
     return {r: cache.d[f"{CACHE_VERSION}:r:{r}"] for r in runs if f"{CACHE_VERSION}:r:{r}" in cache.d}
 
 
@@ -299,7 +302,10 @@ def needs_lookup(row: pd.Series) -> bool:
     # a platform already named in the record (COMMENT, Assembly-Data) is not overridden: only unknown or the bare "NGS"
     # category (SRA link without instrument) is looked up in ENA
     no_platform = row.get("seq_category", "") in ("", "Unknown") or (
-        (row.get("sra_runs", "") or row.get("biosample", "")) and row.get("seq_category", "") == "NGS" and not row.get("seq_platforms", ""))
+        (row.get("sra_runs", "") or row.get("biosample", ""))
+        and row.get("seq_category", "") == "NGS"
+        and not row.get("seq_platforms", "")
+    )
     return bool(no_platform) or row.get("assembler_group", "") in _MISSING_ASM
 
 
@@ -374,7 +380,8 @@ def run(table: str, out: str, cache_path: str | None = None, limit: int = 0, del
                         row["lit_note"] = ("parsed from Methods section" if found else
                                            "no Methods section found, whole text parsed") + "; confirm by hand"
                     else:
-                        row["lit_note"] = "article mentions the accession but does not report depositing it; methods not taken"
+                        row["lit_note"] = ("article mentions the accession but does not report depositing it; "
+                                           "methods not taken")
                 except Exception as e:
                     row["lit_note"] = f"full text failed: {e}"
                 time.sleep(delay)
@@ -389,7 +396,7 @@ def run(table: str, out: str, cache_path: str | None = None, limit: int = 0, del
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="g2t-litmethods", description=(__doc__ or "").split("\n\n")[0])
+    ap = ArgumentParser(prog="g2t-litmethods", description=(__doc__ or "").split("\n\n")[0])
     ap.add_argument("table", help="mitostats.csv from g2t-mitostats")
     ap.add_argument("-o", "--out", default="litmethods.csv")
     ap.add_argument("--limit", type=int, default=0, help="only the first N records needing a lookup (pilot)")

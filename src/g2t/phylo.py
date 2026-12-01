@@ -417,7 +417,7 @@ def intermixed_genera(rows: list[dict], notes: list[dict]) -> tuple[list[dict], 
         return sc.genus_of(r["organism"])
 
     def where_of(r: dict) -> list[str]:
-        return r["note"].split(" (")[0].removeprefix("sits in ").split("/")
+        return str(r["note"]).split(" (")[0].removeprefix("sits in ").split("/")
 
     # distinct records, not rows: one swapped specimen flagged on COI and 16S must not look like two records
     seen: dict[tuple[str, str], set[str]] = {}

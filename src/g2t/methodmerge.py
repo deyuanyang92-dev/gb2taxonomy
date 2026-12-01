@@ -7,11 +7,10 @@ Output ``methods_final.csv``; ``*_source`` empty means no source knew.
 """
 from __future__ import annotations
 
-import argparse
-
 import pandas as pd
 
 from g2t import mitostats as ms
+from g2t._argparse import ArgumentParser
 
 _NONE = {"", "Unknown", "No assembly info in record", ms.NOT_STATED}
 
@@ -70,7 +69,7 @@ def merge(stats: pd.DataFrame, sra: pd.DataFrame | None = None, lit: pd.DataFram
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="g2t-methods", description=(__doc__ or "").split("\n\n")[0])
+    ap = ArgumentParser(prog="g2t-methods", description=(__doc__ or "").split("\n\n")[0])
     ap.add_argument("mitostats")
     ap.add_argument("--sra", help="sra_runs.csv from g2t-sra")
     ap.add_argument("--lit", help="litmethods.csv from g2t-litmethods")

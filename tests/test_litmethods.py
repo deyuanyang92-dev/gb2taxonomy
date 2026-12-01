@@ -56,7 +56,9 @@ def test_sra_runs_and_instrument_platform(tmp_path, monkeypatch):
     from g2t import litmethods as lm
     from g2t import mitostats as ms
 
-    runs = ms.sra_runs(["BioProject:PRJEB1", "Sequence Read Archive:ERR1000001, ERR1000002,", "ERR1000003"], "reads SRR123456")
+    runs = ms.sra_runs(
+        ["BioProject:PRJEB1", "Sequence Read Archive:ERR1000001, ERR1000002,", "ERR1000003"], "reads SRR123456"
+    )
     assert runs == ["ERR1000001", "ERR1000002", "ERR1000003", "SRR123456"]
     tsv = ("run_accession\tinstrument_platform\tinstrument_model\tlibrary_strategy\n"
            "ERR1000001\tPACBIO_SMRT\tRevio\tWGS\nERR1000002\tILLUMINA\tIllumina NovaSeq 6000\tHi-C\n")
@@ -84,8 +86,9 @@ def test_sra_partial_and_ambiguous(tmp_path, monkeypatch):
 def test_biosample_runs_via_ena(tmp_path, monkeypatch):
     from g2t import mitostats as ms2
     assert ms2.biosamples(["BioProject:PRJEB1", "BioSample:SAMEA112947850"]) == ["SAMEA112947850"]
-    monkeypatch.setattr(lm, "_get", lambda url: b"run_accession\tinstrument_platform\tinstrument_model\tlibrary_strategy\n"
-                        b"ERR1\tILLUMINA\tIllumina NovaSeq 6000\tWGS\n")
+    tsv = (b"run_accession\tinstrument_platform\tinstrument_model\tlibrary_strategy\n"
+           b"ERR1\tILLUMINA\tIllumina NovaSeq 6000\tWGS\n")
+    monkeypatch.setattr(lm, "_get", lambda url: tsv)
     cache = lm.Cache(tmp_path / "c.json")
     runs = lm.ena_sample_runs(["SAMEA112947850"], cache)
     assert runs == ["ERR1"]
@@ -93,9 +96,9 @@ def test_biosample_runs_via_ena(tmp_path, monkeypatch):
 
 
 def test_record_pubmed_ids_column():
-    from Bio.SeqRecord import SeqRecord
     from Bio.Seq import Seq
     from Bio.SeqFeature import Reference
+    from Bio.SeqRecord import SeqRecord
     rec = SeqRecord(Seq("ACGT"), id="X1.1")
     ref = Reference()
     ref.pubmed_id = "123"

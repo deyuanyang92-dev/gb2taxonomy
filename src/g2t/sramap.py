@@ -8,12 +8,12 @@ from (``record`` or ``biosample``). Results are lookups, never written over GenB
 """
 from __future__ import annotations
 
-import argparse
 import urllib.parse
 from pathlib import Path
 
 import pandas as pd
 
+from g2t._argparse import ArgumentParser
 from g2t.litmethods import CACHE_VERSION, ENA, Cache, _get
 
 FIELDS = ["run_accession", "experiment_accession", "study_accession", "sample_accession", "secondary_sample_accession",
@@ -42,8 +42,10 @@ def runs_meta(runs: list[str], cache: Cache) -> dict[str, dict[str, str]]:
 
 
 def biosample_runs(smp: str, cache: Cache) -> list[dict[str, str]]:
-    return cache.get(f"sb:{smp}", lambda: _query(f"sample_accession={smp} OR secondary_sample_accession={smp}"),
-                     ttl=30 * 86400)
+    runs: list[dict[str, str]] = cache.get(
+        f"sb:{smp}", lambda: _query(f"sample_accession={smp} OR secondary_sample_accession={smp}"), ttl=30 * 86400
+    )
+    return runs
 
 
 def build(table: str | pd.DataFrame, cache: Cache, limit: int = 0) -> pd.DataFrame:
@@ -80,7 +82,7 @@ def build(table: str | pd.DataFrame, cache: Cache, limit: int = 0) -> pd.DataFra
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="g2t-sra", description=(__doc__ or "").split("\n\n")[0])
+    ap = ArgumentParser(prog="g2t-sra", description=(__doc__ or "").split("\n\n")[0])
     ap.add_argument("table", help="mitostats.csv from g2t-mitostats")
     ap.add_argument("-o", "--out", default="sra_runs.csv")
     ap.add_argument("--limit", type=int, default=0, help="only the first N records with runs / BioSample (pilot)")
