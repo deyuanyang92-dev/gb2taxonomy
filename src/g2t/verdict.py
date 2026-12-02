@@ -99,6 +99,7 @@ def _flag_why(v: str, reasons: list[str], rec: dict | None, taxon: str, ran: tup
               unverified: list[dict], bl: list[dict], kingdom: str = "Metazoa") -> tuple[str, str]:
     """CHECK / OK / NA and the reason. CHECK means 'a person should look', not 'this is contaminated'."""
     why: list[str] = []
+    placed = any(str(r.get("placement_hypothesis", "")) == "declared" for r in bl)
     if v in CHECK_VERDICTS:
         why.append(f"{v}: " + ("; ".join(reasons) if reasons else "多层证据"))
     if "blast:reverse_complement" in reasons and v not in CHECK_VERDICTS:
@@ -114,7 +115,7 @@ def _flag_why(v: str, reasons: list[str], rec: dict | None, taxon: str, ran: tup
     if unverified:
         why.append("NCBI 分类未经核实（ncbi_unverified），不等于确认污染")
     for r in bl:
-        if r.get("gate") in BLAST_GATE_CHECK and not r.get("conflict_rank"):
+        if r.get("gate") in BLAST_GATE_CHECK and not r.get("conflict_rank") and not placed:
             why.append(BLAST_GATE_CHECK[r["gate"]] + "（可能是新物种、非目标序列或微生物，需人工看）")
             break
     for r in bl:
@@ -125,14 +126,20 @@ def _flag_why(v: str, reasons: list[str], rec: dict | None, taxon: str, ran: tup
     for r in bl:
         lt, lr = str(r.get("blast_lca_taxon") or ""), str(r.get("blast_lca_rank") or "")
         bp = pd.to_numeric(r.get("blast_lca_best_pident"), errors="coerce")  # "" (filled NaN) -> NaN
-        if pd.isna(bp) or float(bp) < 85.0:
+        if placed or pd.isna(bp) or float(bp) < 85.0:
             continue  # a ~78% hit to unrelated phyla is noise (no close reference), not evidence
         if lt == "mixed" or lr == "phylum":
             rank = "门以上（mixed）" if lt == "mixed" else "门 " + lt
             why.append(f"BLAST 近缘命中的 LCA 只到{rank}（blast_lca），需人工看")
             break
+    for r in bl:
+        if str(r.get("placement_hypothesis", "")) == "unresolved":
+            why.append("BLAST 冲突经建树检验仍未定（placement unresolved），需人工看")
+            break
     if why:
         return "CHECK", " | ".join(why)
+    if placed:
+        return "OK", "BLAST 冲突被建树 + AU 检验否定，序列归属声明的科（placement）"
     if v in ("clean", "coarse_agree"):
         return "OK", "BLAST 与声明的名称一致" + ("" if v == "clean" else "（仅粗分类级）")
     if "blast" not in ran:
@@ -194,11 +201,20 @@ def combine(kmer=None, tree=None, blast=None, trans=None, organisms: dict[str, s
         for r in bl:
             org = org or r.get("organism", "")
             cr = r.get("conflict_rank", "")
-            if cr and _true(r.get("weak")):
+            pl = str(r.get("placement_hypothesis", "") or "")
+            if cr in FAR_RANKS and pl == "declared":
+                # g2t-screen --place: the tree with the BLAST hit taxa keeps the declared family and the AU test
+                # rejects every foreign placement; the BLAST conflict is withdrawn
+                reasons.append(f"blast:{cr} overturned by placement (tree + AU test keep the declared family)")
+            elif not cr and pl.startswith("foreign:"):
+                _flag(ev, "blast", f"placement_{pl}", True)  # an LCA-only dispute the tree confirms
+            elif cr and _true(r.get("weak")) and not pl.startswith("foreign:"):
                 ev.weak = True
                 reasons.append(f"blast:{cr} (weak: one reference, declared taxon absent from hits)")
             elif cr:
                 _flag(ev, "blast", cr, cr in FAR_RANKS)
+                if pl.startswith("foreign:"):
+                    reasons.append(f"placement:{pl}")
                 if cr in ("genus", "species") and _genus_of(r.get("lca_taxon", "")):
                     ev.dest.setdefault("reference", set()).add(_genus_of(r["lca_taxon"]))
             if _true(r.get("reverse")):

@@ -387,6 +387,12 @@ def main(argv: list[str] | None = None) -> int:
     b_.add_argument("--blast-db", metavar="DB", help="nucleotide BLAST database with taxids (e.g. metazoa_marker)")
     b_.add_argument("--blastn", default="blastn", help="blastn executable")
     b_.add_argument("--threads", type=int, default=16, help="BLAST threads (default 16)")
+    b_.add_argument("--place", action="store_true",
+                    help="tree placement of BLAST-disputed records only: query + its family + the BLAST hit taxa, "
+                         "FastTree first, IQ-TREE + AU test when FastTree cannot decide (needs --blast-db)")
+    b_.add_argument("--place-model", default="GTR+F+I+G4",
+                    help="IQ-TREE model for --place (default GTR+F+I+G4; MFP = ModelFinder, slower)")
+    b_.add_argument("--place-jobs", type=int, default=4, help="records placed in parallel (default 4)")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     t = screen(a.input, a.g2t)
@@ -409,7 +415,7 @@ def main(argv: list[str] | None = None) -> int:
               f"{len(notes)} taxon notes; {d}/phylo_flags.csv, phylo_taxon_notes.csv, <gene>.tre")
         if len(flags):
             print(flags[["gene", "accession", "organism", "flag", "note", "evidence"]].to_string(index=False))
-    _verdict(a, t, a.blast or bool(a.blast_db))
+    _verdict(a, t, a.blast or bool(a.blast_db) or a.place)
     return 0
 
 
@@ -440,6 +446,20 @@ def _verdict(a, kmer: pd.DataFrame, do_blast: bool) -> None:
         if shutil.which(a.blastn) is None:
             raise SystemExit(f"{a.blastn} not found on PATH")
         blast = blastcheck.run_blastcheck(a.input, a.g2t, a.blast_db, threads=a.threads, blastn=a.blastn)
+        if getattr(a, "place", False):
+            from g2t import blastplace
+
+            tax = blastcheck.Taxonomy()
+            pl = blastplace.place_all(blast, a.input, a.g2t, a.blast_db, d / "blastcheck", blastn=a.blastn,
+                                      threads=a.threads, model=a.place_model, jobs=a.place_jobs, tax=tax,
+                                      fallback=blastcheck.table_lineages(phylo._table(a.g2t), tax))
+            pl.to_csv(d / "blastplace.csv", index=False)
+            if len(pl):
+                blast = blast.merge(pl, on=["accession", "gene"], how="left")
+            print(f"tree placement of BLAST-disputed records: {len(pl)}; {d / 'blastplace.csv'}")
+            if len(pl):
+                print(pl[["gene", "accession", "placement_hypothesis", "placement_stage", "ufboot", "au_p"]]
+                      .to_string(index=False))
         blast.to_csv(d / "blastcheck.csv", index=False)
     tab = phylo._table(a.g2t)
     det = {str(r["ACCESSION"]): r for _, r in tab.iterrows()}

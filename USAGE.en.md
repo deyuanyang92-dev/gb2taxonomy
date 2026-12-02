@@ -547,3 +547,26 @@ MIT License
 When the external database has no close relative of a lineage (e.g. *Polyophthalmus* COI hitting a barnacle or squid at 77-80%), external BLAST can only say "no reference"; the dataset BLAST lets the records vouch for each other.
 
 Two new CHECK reasons in `verdict.csv`: LCA at phylum or `mixed` with a best hit >=85%; the nearest dataset record sits in another family. An LCA from a best hit <85% is treated as noise and not flagged.
+
+### Tree check of BLAST conflicts (`--place`)
+
+At 70-80% identity a BLAST LCA is unreliable: the database has no close relative and the top hit can sit in another phylum (e.g. the COI of *Armandia* sp. LC661359 hits the gastropod *Ficus* at 71.6%). `g2t-screen --blast-db DB --place` tests only records BLAST puts outside the declared family (`conflict_rank` at family or above; or a `blast_lca` that contradicts the declared lineage at family or above, a genus / species LCA whose family is not the declared one, or one already `mixed` at phylum; gate `no_hit` is skipped). The tree tests family membership only: a genus / species dispute inside the family (e.g. *Thoracophelia arctica* 100% identical to *T. minuta*) is neither sent to it nor withdrawn by it.
+
+1. The record's BLAST hits (>=50% coverage, at most 40) are grouped into hypotheses: by phylum when the hit phylum differs from the declared one, else by family; at most 3 foreign hypotheses, 4 hits each; with one foreign group only, one more group comes from the hits of the other records of this marker (with two groups an unrooted tree satisfies both 'query with A' and 'query with B', so AU cannot separate them), and without it the record is not tested. H0 = the declared family, from up to 3 dataset records per genus. Hit sequences are cut from the database by their alignment coordinates (`blastdbcmd -range`; the db needs `makeblastdb -parse_seqids`).
+2. FastTree first: a single foreign group as the query's sister with SH support >=0.90 gives `foreign:<group>` (BLAST confirmed). FastTree can **only confirm** BLAST, never overturn it.
+3. Otherwise IQ-TREE (default `GTR+F+I+G4`; `--place-model MFP` runs ModelFinder, 5-30 min more per tree): ML tree + 1,000 UFBoot; one constrained tree per hypothesis (query monophyletic with that group); AU test (Shimodaira 2002, 10,000 RELL replicates, the unconstrained ML tree in the candidate set). H0 not rejected (p >= 0.05) and every foreign hypothesis rejected gives `declared`; H0 rejected with one foreign hypothesis left gives `foreign:<group>`; anything else is `unresolved`.
+
+Results go to `organized_genes/blastplace.csv` and are merged into `blastcheck.csv`:
+
+| Column | Meaning |
+|---|---|
+| `placement_hypothesis` | `declared` (BLAST conflict rejected) / `foreign:<group>` (confirmed) / `unresolved` (tested, undecided) / empty (no tree built, see note) |
+| `placement_stage` | `fasttree` or `iqtree` |
+| `placement_sister` / `placement_support` | The query's sister group and its support (%) |
+| `ufboot` | UFBoot of that sister relation on the IQ-TREE ML tree |
+| `au_p` | AU p-value per hypothesis, e.g. `Opheliidae=0.144;Mollusca=2.26e-103` |
+| `placement_n_tips` / `placement_note` | Sequences in the tree / notes (low coverage, missing tool, failure) |
+
+In `verdict.csv`, `declared` withdraws the BLAST conflict (reason `overturned by placement`, the flag can be OK); `foreign` confirms it; `unresolved` is CHECK. The work folder `organized_genes/blastcheck/place/<gene>_<accession>/` keeps alignments, trees and the AU report. `--place-jobs` (default 4) records run in parallel and share `--threads`.
+
+Also: when the local ete3 taxonomy is older than the BLAST database and does not know a hit's taxid, the hit's lineage comes from the family / genus the g2t table gives that accession (25 false conflicts in the Opheliidae pilot came from this). `blastcheck.csv` gains a `declared_lineage` column.

@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### g2t-screen --place：建树 + AU 检验 BLAST 冲突（2026-12-02）
+- 新模块 `g2t/blastplace.py`；`g2t-screen --place`（需 `--blast-db`）、`--place-model`、`--place-jobs`。只对 BLAST 有冲突的记录建树：查询序列 + 声明的科 + BLAST 命中类群。FastTree（SH ≥0.90）只能确认 BLAST；推翻 BLAST 需 IQ-TREE 约束树 + AU 检验（p < 0.05，候选集含无约束 ML 树）。输出 `blastplace.csv` 与 `blastcheck.csv` 的 `placement_hypothesis`、`ufboot`、`au_p` 等列。
+- 只检验科及以上的冲突：同科内属 / 种级冲突不建树、不被撤销（端到端试跑中 LC919452–5 *Thoracophelia arctica* 100% 同 *T. minuta* 曾被判 declared）；gate=no_hit 不检验；只有 1 个外来组时从同基因其他记录的命中补第三组（两组时无根树满足两个约束，试跑中 18S 对 Streptophyta 全部 AU 判不了）；未建成树的记录 placement 留空而非 unresolved（试跑中 93/120 条因此成为 CHECK 噪声）。
+- `verdict.csv`：`placement_hypothesis=declared` 撤销科及以上的 BLAST 冲突，`foreign:X` 确认冲突，`unresolved` 记为 CHECK。
+- BLAST 命中 taxid 比本地 ete3 分类库新时，用 g2t 表的科 / 属补谱系（`blastcheck.hit_lineage`、`table_lineages`）；`blastcheck.csv` 新增 `declared_lineage`。
+- 试点（Opheliidae，代理库）：LC661359 BLAST LCA 为软体动物 *Ficus*，AU 保留 Opheliidae（p=0.144）、拒绝软体动物（p=2.3e-103）。测试 `tests/test_blastplace.py`。
+
 ### P0 加固（agy 独立审查，2026-12-02）
 - `g2t run` / `g2t download` 新增 `-v/--verbose`（DEBUG 行进终端和日志）。
 - `g2t_run.json` 运行开始即写（`status`: running → success / failed / interrupted，含 `error`、`finished`），崩溃和 Ctrl-C 后仍有记录。

@@ -575,7 +575,8 @@ usage: g2t-screen [-h] -i INPUT [INPUT ...] --g2t DIR [-o CSV] [--tree]
                   [--taxon TAXON] [--background BACKGROUND]
                   [--background-n BACKGROUND_N] [--iqtree] [--support SUPPORT]
                   [--blast] [--blast-db DB] [--blastn BLASTN]
-                  [--threads THREADS]
+                  [--threads THREADS] [--place] [--place-model PLACE_MODEL]
+                  [--place-jobs PLACE_JOBS]
 
 g2t-screen: flag possible contaminated or misidentified sequences, marker by marker.
 
@@ -607,6 +608,15 @@ BLAST consensus + translation check + unified verdict.csv:
                         metazoa_marker)
   --blastn BLASTN       blastn executable
   --threads THREADS     BLAST threads (default 16)
+  --place               tree placement of BLAST-disputed records only: query +
+                        its family + the BLAST hit taxa, FastTree first, IQ-
+                        TREE + AU test when FastTree cannot decide (needs
+                        --blast-db)
+  --place-model PLACE_MODEL
+                        IQ-TREE model for --place (default GTR+F+I+G4; MFP =
+                        ModelFinder, slower)
+  --place-jobs PLACE_JOBS
+                        records placed in parallel (default 4)
 ```
 
 ## g2t-curate

@@ -533,3 +533,26 @@ MIT License
 外部库没有某类群的近缘序列时（例如 *Polyophthalmus* COI 只命中 77–80% 的藤壶、乌贼），外部 BLAST 只能说“无参考”；数据集内比对用同一批记录互为参考。
 
 `verdict.csv` 的 CHECK 因此增加两条：LCA 为门或 `mixed` 且最佳命中 ≥85%；数据集内最近记录属于另一个科。最佳命中 <85% 的 LCA 视为噪声，不标记。
+
+### 建树检验 BLAST 冲突（`--place`）
+
+BLAST 相似度只有 70–80% 时，LCA 不可靠：库里没有近缘序列，最高分命中可能落在别的门（例如 *Armandia* sp. LC661359 的 COI 最高命中是软体动物 *Ficus*，71.6%）。`g2t-screen --blast-db DB --place` 只对 BLAST 把记录放到声明的科之外的情况做建树检验（`conflict_rank` 为科及以上；或 `blast_lca` 在科及以上与声明不一致、属 / 种级 LCA 所属的科不是声明的科、门级已 `mixed`；gate 为 `no_hit` 的不检验）。树只检验科的归属：同科内的属 / 种级冲突（如 *Thoracophelia arctica* 与 *T. minuta* 100% 相同）不交给它，也不会被它撤销。
+
+1. 取该记录的 BLAST 命中（≥50% 覆盖，最多 40 条），按假说分组：命中的门与声明的门不同时按门分组，否则按科；最多 3 个外来假说，每组最多 4 条；只有 1 个外来组时，从同基因其他记录的命中里补 1 个组（无根树里只有两组时，“查询+A 单系”和“查询+B 单系”同时成立，AU 无从区分），仍不足则不检验。H0 = 声明的科，用数据集中该科每属最多 3 条序列。命中序列用 `blastdbcmd -range` 从库中按比对坐标取出（库需 `makeblastdb -parse_seqids`）。
+2. 第一步 FastTree：查询序列的姐妹群只有一个外来组且 SH 支持 ≥0.90 → `foreign:<组>`（确认 BLAST）。FastTree **只能确认，不能推翻** BLAST。
+3. 否则 IQ-TREE（默认 `GTR+F+I+G4`，`--place-model MFP` 用 ModelFinder，每棵树多 5–30 分钟）：ML 树 + UFBoot 1000；每个假说一棵约束树（查询序列与该组单系）；AU 检验（Shimodaira 2002，10000 次 RELL，候选集含无约束 ML 树）。H0 未被拒绝（p ≥ 0.05）且所有外来假说都被拒绝 → `declared`；H0 被拒绝且只剩一个外来假说 → `foreign:<组>`；其余 `unresolved`。
+
+结果写 `organized_genes/blastplace.csv`，并并入 `blastcheck.csv`：
+
+| 列 | 含义 |
+|---|---|
+| `placement_hypothesis` | `declared`（BLAST 冲突被否定）/ `foreign:<组>`（确认）/ `unresolved`（检验了但未定）/ 空（没建成树，见 note） |
+| `placement_stage` | `fasttree` 或 `iqtree` |
+| `placement_sister` / `placement_support` | 查询序列的姐妹群及其支持（%） |
+| `ufboot` | IQ-TREE ML 树上姐妹关系的 UFBoot |
+| `au_p` | 每个假说的 AU p 值，如 `Opheliidae=0.144;Mollusca=2.26e-103` |
+| `placement_n_tips` / `placement_note` | 树的序列数 / 备注（覆盖不足、工具缺失、失败原因） |
+
+`verdict.csv`：`declared` 撤销 BLAST 冲突（原因写 `overturned by placement`，flag 可为 OK）；`foreign` 确认冲突；`unresolved` 记为 CHECK。工作目录 `organized_genes/blastcheck/place/<基因>_<登录号>/` 保留比对、树和 AU 报告。`--place-jobs`（默认 4）为并行记录数，线程平分 `--threads`。
+
+另外：本地 ete3 分类库比 BLAST 库旧、不认识命中的 taxid 时，用 g2t 表中该登录号的科 / 属补齐谱系（此前 Opheliidae 试点因此出现 25 条假冲突）。`blastcheck.csv` 新增 `declared_lineage` 列。

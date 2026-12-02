@@ -196,7 +196,17 @@ def limits_for(gene: str) -> tuple[dict[str, float], float]:
     return (CONSERVED_LIMITS, LOWEST["conserved"]) if cons else (FAST_LIMITS, LOWEST["fast"])
 
 
-def check_query(q: str, hits: pd.DataFrame, declared: dict[str, str], gene: str, tax: Taxonomy) -> Result:
+def hit_lineage(tax: Taxonomy, staxids: str, sseqid: str, fallback: dict[str, dict[str, str]] | None = None
+                ) -> dict[str, str]:
+    """Lineage of a hit from its taxid; when the local taxonomy does not know the taxid (an older ete3 database
+    than the BLAST database), the lineage the g2t table gives that accession (``fallback``: acc_key -> lineage)."""
+    tid = str(staxids).split(";")[0]
+    lin = tax.lineage(int(tid)) if tid.isdigit() else {}
+    return lin or (fallback or {}).get(acc_key(str(sseqid)), {})
+
+
+def check_query(q: str, hits: pd.DataFrame, declared: dict[str, str], gene: str, tax: Taxonomy,
+                fallback: dict[str, dict[str, str]] | None = None) -> Result:
     """Consensus of the hits of one query against its declared lineage ({rank: name})."""
     res = Result(accession=q)
     h = hits[(hits["sseqid"].map(acc_key) != acc_key(q)) & (hits["qcovs"] >= MIN_QCOV)]
@@ -219,12 +229,10 @@ def check_query(q: str, hits: pd.DataFrame, declared: dict[str, str], gene: str,
     own_family = declared.get("family", "")
     own_species = declared.get("species", "")
     for r in h.itertuples():
-        tid = str(r.staxids).split(";")[0]
-        if not tid.isdigit():
-            continue
-        lin = tax.lineage(int(tid))
+        lin = hit_lineage(tax, r.staxids, r.sseqid, fallback)
         if not lin:
             continue
+        tid = str(r.staxids).split(";")[0] if str(r.staxids).split(";")[0].isdigit() else acc_key(r.sseqid)
         sb = same_batch(q, r.sseqid)
         if own_genus and lin.get("genus") == own_genus:
             res.own_best = max(res.own_best, float(r.pident))
@@ -323,12 +331,13 @@ def check_query(q: str, hits: pd.DataFrame, declared: dict[str, str], gene: str,
 
 
 def check_all(hits: pd.DataFrame, declared: dict[str, dict[str, str]], genes: dict[str, str],
-              tax: Taxonomy | None = None) -> list[Result]:
+              tax: Taxonomy | None = None, fallback: dict[str, dict[str, str]] | None = None) -> list[Result]:
     """``declared``: accession -> {rank: name}; ``genes``: accession -> gene type."""
     tax = tax or Taxonomy()
     out = []
     for q, g in hits.groupby("qseqid", sort=False):
-        out.append(check_query(q, g, declared.get(q, declared.get(acc_key(q), {})), genes.get(q, "coi"), tax))
+        out.append(check_query(q, g, declared.get(q, declared.get(acc_key(q), {})), genes.get(q, "coi"), tax,
+                               fallback))
     return out
 
 
@@ -338,7 +347,8 @@ LCA_BAND = 0.02  # hits within 2% of the best bitscore
 DS_MIN_PIDENT = 85.0  # a record of the set only vouches for / against a family when this close
 
 
-def hits_lca(hits: pd.DataFrame, tax: Taxonomy, band: float = LCA_BAND) -> pd.DataFrame:
+def hits_lca(hits: pd.DataFrame, tax: Taxonomy, band: float = LCA_BAND,
+             fallback: dict[str, dict[str, str]] | None = None) -> pd.DataFrame:
     """One row per query: the lowest rank shared by every hit within ``band`` of the best bitscore.
 
     Simple and independent of the declared name: self hits are dropped, nothing else is filtered.
@@ -351,9 +361,8 @@ def hits_lca(hits: pd.DataFrame, tax: Taxonomy, band: float = LCA_BAND) -> pd.Da
             continue
         top = g[g["bitscore"] >= (1 - band) * g["bitscore"].max()]
         lins = []
-        for t in top["staxids"]:
-            tid = str(t).split(";")[0]
-            lin = tax.lineage(int(tid)) if tid.isdigit() else {}
+        for t, s in zip(top["staxids"], top["sseqid"]):
+            lin = hit_lineage(tax, t, s, fallback)
             if lin:
                 lins.append(lin)
         rank, name = "", ""
@@ -371,9 +380,10 @@ def hits_lca(hits: pd.DataFrame, tax: Taxonomy, band: float = LCA_BAND) -> pd.Da
                                        "blast_lca_best_pident"])
 
 
-def append_lca(hits_file: str | Path, hits: pd.DataFrame, tax: Taxonomy) -> pd.DataFrame:
+def append_lca(hits_file: str | Path, hits: pd.DataFrame, tax: Taxonomy,
+               fallback: dict[str, dict[str, str]] | None = None) -> pd.DataFrame:
     """Write ``<hits>.lca.tsv`` = the BLAST rows with the query's LCA appended; return the per-query table."""
-    lca = hits_lca(hits, tax)
+    lca = hits_lca(hits, tax, fallback=fallback)
     hf = Path(hits_file)
     hits.merge(lca, left_on="qseqid", right_on="accession", how="left").drop(columns="accession").to_csv(
         hf.with_suffix(".lca.tsv"), sep="\t", index=False)
@@ -448,6 +458,23 @@ def run_blast(fasta: str | Path, db: str | Path, out: str | Path, threads: int =
 # ------------------------------------------------------------------ whole g2t run
 
 
+def table_lineages(a: pd.DataFrame, tax: Taxonomy) -> dict[str, dict[str, str]]:
+    """acc_key -> lineage of every record of a g2t table, from its Family / Genus columns: the fallback for hits
+    whose taxid is newer than the local taxonomy (25 false conflicts in the Opheliidae pilot, 2026-12-02)."""
+    out: dict[str, dict[str, str]] = {}
+    by_fam: dict[str, dict[str, str]] = {}
+    for acc, fam, gen in zip(a["ACCESSION"], a.get("Family", [""] * len(a)), a.get("Genus", [""] * len(a))):
+        fam, gen = str(fam or ""), str(gen or "")
+        if not fam and not gen:
+            continue
+        if fam not in by_fam:
+            by_fam[fam] = tax.by_name(fam) if fam else {}
+        lin = {k: v for k, v in by_fam[fam].items() if k not in ("genus", "species")}
+        lin.update({k: v for k, v in (("family", fam), ("genus", gen)) if v})
+        out[acc_key(str(acc))] = lin
+    return out
+
+
 def run_blastcheck(inputs, g2t_dir, db, threads: int = 16, blastn: str = "blastn", genes=None,
                    tax: Taxonomy | None = None) -> pd.DataFrame:
     """BLAST every marker of a g2t run against ``db`` and compare with the declared Family / Genus."""
@@ -459,6 +486,7 @@ def run_blastcheck(inputs, g2t_dir, db, threads: int = 16, blastn: str = "blastn
     tax = tax or Taxonomy()
     a = phylo._table(d)
     rows = {r["ACCESSION"]: r for _, r in a.iterrows()}
+    fallback = table_lineages(a, tax)
     sets = phylo.marker_sets(list(inputs), d, True, "")
     out: list[dict] = []
     lca_tab: list[pd.DataFrame] = []
@@ -477,7 +505,7 @@ def run_blastcheck(inputs, g2t_dir, db, threads: int = 16, blastn: str = "blastn
                      "gate": "no_hit", "note": "no BLAST hit"} for acc in entries]
             continue
         hits = read_hits(hf)
-        lca_tab.append(append_lca(hf, hits, tax).assign(gene=g))
+        lca_tab.append(append_lca(hf, hits, tax, fallback).assign(gene=g))
         declared, org, syn = {}, {}, {}
         for q in hits["qseqid"].unique():
             r = rows.get(acc_key(q))
@@ -501,14 +529,16 @@ def run_blastcheck(inputs, g2t_dir, db, threads: int = 16, blastn: str = "blastn
             if acc not in seen:
                 out.append({"accession": acc, "gene": g, "organism": rows.get(acc_key(acc), {}).get("Organism", ""),
                             "gate": "no_hit", "note": "no BLAST hit"})
-        for x in check_all(hits, declared, {q: g for q in declared}, tax):
+        for x in check_all(hits, declared, {q: g for q in declared}, tax, fallback):
             out.append({"accession": x.accession, "gene": g, "organism": org.get(x.accession, ""), "gate": x.gate,
                         "lca_rank": x.lca_rank, "lca_taxon": x.lca_taxon, "best_pident": x.best_pident,
                         "n_units": x.n_units, "conflict_rank": x.conflict_rank, "own_best": x.own_best,
                         "other_best": x.other_best, "same_batch_hit": x.same_batch_hit, "agrees": x.agrees,
                         "reverse": x.reverse, "note": x.note, "confirmed_rank": x.confirmed_rank,
                         "declared_rank": x.declared_rank, "resolved": x.resolved, "weak": x.weak,
-                        "synonym": syn.get(x.accession, "")})
+                        "synonym": syn.get(x.accession, ""),
+                        "declared_lineage": ";".join(f"{rk}:{declared.get(x.accession, {})[rk]}" for rk in RANKS
+                                                     if declared.get(x.accession, {}).get(rk))})
     df = pd.DataFrame(out)
     if lca_tab and not df.empty:
         df = df.merge(pd.concat(lca_tab), on=["accession", "gene"], how="left")
