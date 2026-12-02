@@ -116,6 +116,11 @@ CLASSIFY_OUTPUTS = [
     "multiple_matched2.csv",
     FILTERED_FILE,
     STATUS_FILE,
+    # g2t-verify snapshots of the previous classification: stale once classify reruns, and verify
+    # would copy them back over the new tables
+    "assigned_genes_types_all.annotation.csv",
+    "unmatched_sequences.annotation.csv",
+    "record_status.annotation.csv",
 ]
 
 

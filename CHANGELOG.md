@@ -2,6 +2,10 @@
 
 ## 未发布
 
+### 只读审查后的修复（2026-12-02）
+- classify 重跑时一并删除 `*.annotation.csv`（verify 快照）。此前同目录改词典或输入后重跑，`restore_annotation` 会把旧快照盖回新表，矩阵仍用旧基因类型。测试 `tests/test_stale_annotation.py`。
+- g2t-curate 自动识别 `Ref1Title` / `Ref1Authors` / `Ref1Journal` 列：g2t-cite 的输出不再被当成 `user:Ref1*` 新列。测试 `test_cite_output_columns_map_to_curate_fields`。
+
 ### 第二轮 Gemini 审查后的修复（2026-12-02，逐条对照事实）
 - 翻译密码表：扁形动物门、棘皮动物门改用表 9（NCBI Taxonomy 查证：Platyhelminthes、Trematoda、Cestoda、Rhabditophora、Monogenea、Echinodermata 的线粒体密码均为 9；此前整门用表 14 会漏检 TAA 内部终止子）。G2-001
 - `--no-verify` 重跑时，把上一次 verify 改写的表恢复为 `*.annotation.csv`。G2-002

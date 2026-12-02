@@ -351,9 +351,10 @@ _ALIASES = [
     ("geo_loc_name", [r"geo_loc_name", r"locality", r"^location$", r"^site$", r"采集地", r"产地", r"^地点$"]),
     ("country", [r"^country$", r"国家"]),
     ("collection_date", [r"collection.?date", r"^date$", r"采集日期", r"采集时间", r"^日期$"]),
-    ("Ref1Authors", [r"^authors?$", r"作者"]),
-    ("Ref1Journal", [r"^journal$", r"期刊"]),
-    ("Ref1Title", [r"^title$", r"publication", r"reference", r"^paper$", r"^article$", r"题目", r"文献", r"论文"]),
+    ("Ref1Authors", [r"^ref1authors$", r"^authors?$", r"作者"]),
+    ("Ref1Journal", [r"^ref1journal$", r"^journal$", r"期刊"]),
+    ("Ref1Title", [r"^ref1title$", r"^title$", r"publication", r"reference", r"^paper$", r"^article$",
+                   r"题目", r"文献", r"论文"]),
     ("collected_by", [r"collector", r"collected.?by", r"采集人"]),
     ("identified_by", [r"identifier", r"identified.?by", r"determiner", r"鉴定人"]),
 ]
