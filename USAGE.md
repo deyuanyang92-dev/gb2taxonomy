@@ -88,8 +88,12 @@ g2t-download -t Priapulidae -o gb_out --gene COI,18S,28S       # 指定基因 (g
 g2t-download -t Priapulidae -o gb_out --gene COI --minlen 500
 g2t-download -t Priapulidae -o gb_out --query 'Russia[Country]'
 g2t-download -t Priapulidae -o gb_out --include-tsa            # 标记基因 + TSA contig (默认以 NOT "tsa"[Keyword] 排除)
-g2t-download -t Priapulidae -o gb_out --all                    # 全部 (可能极大)
+g2t-download -t Priapulidae -o gb_out --all                    # 全部 = NCBI 网页 Send to > File > GenBank (full) (可能极大)
 ```
+
+**运行信息与日志（不再静默）。** `g2t download` 和 `g2t run` 运行时在终端（stderr）逐步打印带时间戳的进度（解析类群、记录数、审计、已存/待取、批次进度、预计剩余时间），同时写入日志文件：下载为 `<out>/g2t-download.log`，流水线为 `<output>/g2t-run.log`。日志开头记 g2t/Python/Biopython 版本、完整命令和工作目录，结尾记用时；再次运行追加在同一文件，用一行 `=====` 分隔。`--quiet` 只让终端安静，日志照写；`--dry-run` 不写日志。中断（Ctrl-C）时提示重跑同一命令即续传。
+
+**默认选择不是全部记录，运行时会提醒。** 默认（markers）不含 WGS/TSA contig、mRNA、RefSeq 预测模型和 >100 kb 核序列。若类群还有被排除的记录，运行时打印 `NOTE: not every record. NCBI holds X … keeps Y and leaves out Z … add --all`。要和 NCBI 网页 Nucleotide 检索后 Send to → File → GenBank (full) 得到同样的全部记录，加 `--all`（如环节动物 `-t Annelida --all` = `txid6340[Organism:exp]`，2026-12 约 152 万条）；超过 10 万条时会估算耗时并提醒先 `df -h` 查磁盘，可断点续传。
 
 **完整性审计（每次下载自动做）。** 按类群下载后，g2t 统计这个类群有多少记录没进本次选择（WGS、mRNA、TSA、RefSeq、>100 kb 核序列），并查找本应选中却漏掉的记录：`--mito`/`--mitogenome` 漏掉的 ≥10 kb 线粒体记录；标题写着线粒体、但 NCBI 没打 mitochondrion 过滤标记的记录（`--mito`）；按线粒体基因（`--gene COI` 等）下载时漏掉的线粒体基因组。发现可疑遗漏时打印 WARNING，并把登录号和原因写入 `<tag>/audit.tsv`，核对后用 `g2t-download -a <tag>/audit.tsv` 补下。计数写入 `manifest.json` 的 `audit`。额外约 6–8 次 NCBI 检索，`--no-audit` 可跳过。审计看不到 NCBI 归在别的类群下的记录（NCBI 与 WoRMS 归属可能不同），这类类群请按 NCBI 的名称或 taxid 下载。
 

@@ -350,12 +350,20 @@ def regions(hits: list[Hit], length: int) -> Regions:
         r.spans[k] = (h.start, h.end, round(h.cover, 3))
     if "5.8s" in best:
         s58, e58 = best["5.8s"].start, best["5.8s"].end
-        a = best["18s"].end + 1 if "18s" in best and best["18s"].end < s58 else 1
-        b = best["28s"].start - 1 if "28s" in best and best["28s"].start > e58 else length
-        if s58 - a >= 1:
-            r.spans["its1"] = (a, s58 - 1, 0.0)
-        if b - e58 >= 1:
-            r.spans["its2"] = (e58 + 1, b, 0.0)
+        if best["5.8s"].strand == "-":  # reverse-complement record: physical order 28S-ITS2-5.8S-ITS1-18S (A-005)
+            a = best["28s"].end + 1 if "28s" in best and best["28s"].end < s58 else 1
+            b = best["18s"].start - 1 if "18s" in best and best["18s"].start > e58 else length
+            if s58 - a >= 1:
+                r.spans["its2"] = (a, s58 - 1, 0.0)
+            if b - e58 >= 1:
+                r.spans["its1"] = (e58 + 1, b, 0.0)
+        else:
+            a = best["18s"].end + 1 if "18s" in best and best["18s"].end < s58 else 1
+            b = best["28s"].start - 1 if "28s" in best and best["28s"].start > e58 else length
+            if s58 - a >= 1:
+                r.spans["its1"] = (a, s58 - 1, 0.0)
+            if b - e58 >= 1:
+                r.spans["its2"] = (e58 + 1, b, 0.0)
     return r
 
 
@@ -486,7 +494,7 @@ def read_status(g2t_dir: str | Path) -> pd.DataFrame:
     p = Path(g2t_dir)
     for f in (p / "labeled_genes" / "record_status.csv", p / "record_status.csv"):
         if f.exists():
-            t = pd.read_csv(f, low_memory=False, dtype=str)
+            t = pd.read_csv(f, low_memory=False, dtype=str, keep_default_na=False)  # empty gene_type stays "", not NaN
             acc = next(c for c in ("ACCESSION", "accession", "LocusID") if c in t.columns)
             t["acc_base"] = t[acc].str.split(".").str[0]
             return t
@@ -524,8 +532,10 @@ def read_sequences(paths: Iterable[str | Path], keep: set[str] | None = None) ->
 
 
 
-def read_codes(paths: Iterable[str | Path], keep: set[str] | None = None) -> dict[str, int]:
-    """accession.version -> translation table (protein_check.genetic_code) of GenBank records."""
+def read_codes(paths: Iterable[str | Path], keep: set[str] | None = None,
+               explicit_only: bool = False) -> dict[str, int]:
+    """accession.version -> translation table (protein_check.genetic_code) of GenBank records.
+    explicit_only: keep only records that state a CDS /transl_table= themselves."""
     from g2t._extract.files import open_genbank
     from g2t.mitostats import _gb_files
     from g2t.protein_check import genetic_code
@@ -538,6 +548,8 @@ def read_codes(paths: Iterable[str | Path], keep: set[str] | None = None) -> dic
             i = rec.find("\nORIGIN")
             m = (_VERSION.search(rec, 0, i) or _ACCESSION.search(rec, 0, i)) if i >= 0 else None
             if m and (keep is None or m.group(1).split(".")[0] in keep):
+                if explicit_only and not re.search(r"/transl_table=\d+", rec[:i]):
+                    continue
                 out[m.group(1)] = genetic_code(rec[:i])
     return out
 
@@ -657,8 +669,10 @@ def verify(inputs: list[str], g2t_dir: str, out_dir: str, models: list[Path] | N
     out.mkdir(parents=True, exist_ok=True)
     status = read_status(g2t_dir)
     keep = select(status, all_records)
-    gtype = dict(zip(status["acc_base"], status["gene_type"]))
-    stat = dict(zip(status["acc_base"], status["status"]))
+    # a LocusID repeated across input files: the typed / assigned row wins, not the last one
+    uniq = status.assign(_k=(status["gene_type"] == "")).sort_values("_k", kind="stable").drop_duplicates("acc_base")
+    gtype = dict(zip(uniq["acc_base"], uniq["gene_type"]))
+    stat = dict(zip(uniq["acc_base"], uniq["status"]))
     recs = {a: (o, s) for a, o, s in read_sequences(inputs, keep)}
     logger.info("scanning %d of %d records", len(recs), len(status))
     whole = load_models(models or default_models())
@@ -720,6 +734,19 @@ def verify(inputs: list[str], g2t_dir: str, out_dir: str, models: list[Path] | N
     for k, lines in fasta.items():
         (rd / f"{k}.fa").write_text("".join(lines), encoding="utf-8")
     return t
+
+
+def restore_annotation(classify_dir: str | Path) -> list[str]:
+    """Copy each *.annotation.csv (the classification before g2t-verify) back over its table; returns the
+    tables restored. Used before a verify rerun and by --no-verify, so the tables match the setting (G2-002)."""
+    d = Path(classify_dir)
+    done = []
+    for k in ("assigned_genes_types_all", "unmatched_sequences", "record_status"):
+        orig = d / f"{k}.annotation.csv"
+        if orig.exists():
+            (d / f"{k}.csv").write_bytes(orig.read_bytes())
+            done.append(k)
+    return done
 
 
 def _protein_step(t: pd.DataFrame, recs: dict[str, tuple[str, str]], stat: dict[str, str],
@@ -802,7 +829,10 @@ def apply_to_assignments(t: pd.DataFrame, classify_dir: str | Path) -> dict[str,
                                             else "") + f"sequence (g2t-verify): {old or '-'} -> {nt or '-'}"
         if not nt:
             move_out.append(i)
+    assigned = set(a["ACCESSION"].astype(str))
     for i, acc in enumerate(u["ACCESSION"].astype(str)):
+        if acc in assigned:  # unmatched in round 1, matched in round 2: already handled above, do not add twice
+            continue
         nt = new_type(acc, "")
         if nt:
             u.at[i, "gene_type"] = nt
@@ -847,10 +877,7 @@ def pipeline_step(inputs: list[str], out_root: str | Path, cpus: int = 0) -> lis
     classify_dir = root / "labeled_genes"
     if not any((classify_dir / f).exists() for f in ("record_status.csv", "record_status.annotation.csv")):
         return ["Step 2b skipped: no labeled_genes/record_status.csv; rRNA types from the annotation"]
-    for k in ("assigned_genes_types_all", "unmatched_sequences", "record_status"):  # verify the annotation result
-        orig = classify_dir / f"{k}.annotation.csv"
-        if orig.exists():
-            (classify_dir / f"{k}.csv").write_bytes(orig.read_bytes())
+    restore_annotation(classify_dir)  # verify the annotation result
     t = verify(inputs, str(root), str(root / "verified_rrna"), models=models, cpus=cpus, cache=hit_cache_path())
     st = apply_to_assignments(t, classify_dir)
     counts = t["verdict"].value_counts().to_dict()

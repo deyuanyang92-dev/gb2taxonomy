@@ -73,7 +73,9 @@ options:
   --validate            parse the batch files with Biopython afterwards
 
 selection (default: marker records, see README):
-  --all                 all records, incl. WGS, mRNA and RefSeq
+  --all                 all records, incl. WGS, mRNA and RefSeq: the same
+                        records as the NCBI web download (Send to > File >
+                        GenBank (full))
   --mito                mitochondrial records only
   --mitogenome          mitogenomes: mitochondrial records >= 10 kb, complete
                         or partial, whatever the title says

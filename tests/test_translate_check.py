@@ -45,3 +45,23 @@ def test_frameshift_flags():
 def test_not_coding_and_short():
     assert check_translation(_orf(200), "16s").flag == "not_coding"
     assert check_translation(_orf(20), "coi").flag == "too_short"
+
+
+def test_cox2_cox3_are_protein_coding():
+    """F-009: g2t gene names are cox2 / cox3."""
+    s = _orf(200)
+    assert check_translation(s, "cox2").flag == "" and check_translation(s, "cox3").flag == ""
+
+
+def test_translation_table_follows_lineage():
+    """F-009/G2-001: flatworms and echinoderms table 9 (TAA stops); vertebrate table 2 stops at AGA / AGG."""
+    from g2t.translate_check import table_for_taxonomy
+
+    assert table_for_taxonomy("Eukaryota; Metazoa; Platyhelminthes; Trematoda") == 9
+    assert table_for_taxonomy("Eukaryota; Metazoa; Echinodermata") == 9
+    assert table_for_taxonomy("Eukaryota; Metazoa; Chordata; Craniata; Vertebrata") == 2
+    assert table_for_taxonomy("Eukaryota; Metazoa; Annelida") == 5
+    s = _orf(100) + "TAA" + _orf(100, seed=2)
+    assert check_translation(s, "coi", 9).flag == "numt_suspect" and check_translation(s, "coi", 14).flag == ""
+    v = _orf(100) + "AGA" + _orf(100, seed=2)
+    assert check_translation(v, "coi", 5).flag == "" and check_translation(v, "coi", 2).flag == "numt_suspect"

@@ -50,6 +50,16 @@ def test_suggest(tmp_path):
     assert "other thing" not in r.index  # verdict different is not a synonym
 
 
+def test_suggest_phrase_with_comma_is_not_addable(tmp_path):
+    """G2-007: the .txt is split at commas, so "cytochrome oxidase, subunit 1" would become two wide synonyms."""
+    pd.DataFrame([{"ACCESSION": "Z1.1", "Organism": "Gl a", "Definition": "Gl a cytochrome oxidase, subunit 1",
+                   "status": "unmatched", "gene_type": ""}]).to_csv(tmp_path / "record_status.csv", index=False)
+    v = pd.DataFrame([{"accession": "Z1.1", "organism": "Gl a", "length": 500, "g2t_status": "unmatched",
+                       "g2t_type": "", "sequence_type": "coi", "verdict": "new", "regions": "", "strand": "+"}])
+    r = suggest(v, tmp_path).iloc[0]
+    assert "," in r["phrase"] and r["status"] == "check" and "comma" in r["reason"]
+
+
 def test_generic():
     assert dictsuggest._generic("dna region") and dictsuggest._generic("ab")
     assert not dictsuggest._generic("weirdname ssu")

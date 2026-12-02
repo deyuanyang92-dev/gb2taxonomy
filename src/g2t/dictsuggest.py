@@ -105,6 +105,8 @@ def suggest(verify_df: pd.DataFrame, g2t_dir: str | Path, gene_dict: dict[str, l
             status, reason = "check", "no gene name in title"
         elif "," in gene or not gene:
             status, reason = "check", "several genes"
+        elif "," in phrase or ":" in phrase:  # dict_suggestions.txt is split at commas and colons
+            status, reason = "check", "phrase contains a comma or colon: add it to the dictionary by hand"
         elif in_dict:
             status, reason = "check", "already in dictionary: " + ", ".join(in_dict)
         elif collides:

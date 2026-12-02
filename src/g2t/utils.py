@@ -85,11 +85,12 @@ def safe_concat(a: Any, b: Any) -> str:
 def read_table(file_path: str) -> pd.DataFrame:
     ext = os.path.splitext(file_path)[1].lower()
     if ext in (".xlsx", ".xls"):
-        return pd.read_excel(file_path, dtype=str)
+        return pd.read_excel(file_path, dtype=str, keep_default_na=False, na_values=[""])
+    # only an empty cell is missing: "NA"/"None"/"null" are real text (e.g. a voucher or gene name)
     elif ext in (".tsv", ".txt"):
-        return pd.read_csv(file_path, sep="\t", dtype=str)
+        return pd.read_csv(file_path, sep="\t", dtype=str, keep_default_na=False, na_values=[""])
     else:
-        return pd.read_csv(file_path, dtype=str)
+        return pd.read_csv(file_path, dtype=str, keep_default_na=False, na_values=[""])
 
 
 def write_csv(df: pd.DataFrame, path: str) -> None:

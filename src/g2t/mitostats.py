@@ -48,6 +48,7 @@ from typing import Any
 import pandas as pd
 
 from g2t._argparse import ArgumentParser
+from g2t._extract.files import is_genbank_name
 
 logger = logging.getLogger(__name__)
 
@@ -306,7 +307,7 @@ def _gb_files(paths: Iterable[str | Path]) -> list[Path]:
     out: list[Path] = []
     for p in map(Path, paths):
         if p.is_dir():
-            out += sorted(f for f in p.rglob("*") if re.search(r"\.(gb|gbk|gbff|genbank)(\.gz)?$", f.name))
+            out += sorted(f for f in p.rglob("*") if f.is_file() and is_genbank_name(f.name))
         elif p.exists():
             out.append(p)
     return out

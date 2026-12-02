@@ -593,7 +593,8 @@ def matrix_gene_columns(matrix: pd.DataFrame) -> list[str]:
         if c in _NOT_GENE_COLUMNS:  # a voucher like "USNM123456" looks like an accession
             continue
         vals = [str(v).strip() for v in matrix[c] if not _blank(v)]
-        if vals and all(_ACC_CELL.match(v) for v in vals):
+        # organize joins several accessions of one specimen with ';' (--refseq both, mitogenomes)
+        if vals and all(_ACC_CELL.match(p.strip()) for v in vals for p in v.split(";") if p.strip()):
             out.append(c)
     return out
 

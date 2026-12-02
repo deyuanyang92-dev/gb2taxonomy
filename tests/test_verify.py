@@ -233,3 +233,45 @@ def test_sequence_types_replace_annotation_types(tmp_path):
     assert (d / "assigned_genes_types_all.annotation.csv").exists()
     status = pd.read_csv(d / "record_status.csv", dtype=str, keep_default_na=False).set_index("ACCESSION")
     assert status.at["AB1", "status"] == "assigned" and status.at["MG523356", "gene_type"] == "16s"
+
+
+def test_round2_matched_record_is_not_added_twice(tmp_path):
+    """F-007: unmatched_sequences.csv (round 1) still lists a record that round 2 assigned: no duplicate row."""
+    d = tmp_path / "labeled_genes"
+    d.mkdir()
+    cols = {"ACCESSION": ["AB123456"], "Organism": ["a"], "Assignment_reason": ["12s: round 2"], "gene_type": ["12s"]}
+    pd.DataFrame(cols).to_csv(d / "assigned_genes_types_all.csv", index=False)
+    un = pd.DataFrame({**cols, "Assignment_reason": [""], "gene_type": [""]})
+    un.to_csv(d / "unmatched_sequences.csv", index=False)
+    t = pd.DataFrame({"accession": ["AB123456.1"], "sequence_type": ["16s"], "verdict": ["different"]})
+    st = vf.apply_to_assignments(t, d)
+    got = pd.read_csv(d / "assigned_genes_types_all.csv", dtype=str, keep_default_na=False)
+    assert got["ACCESSION"].tolist() == ["AB123456"] and got["gene_type"].tolist() == ["16s"]
+    assert st["added"] == 0
+
+
+def test_regions_reverse_strand_its_order():
+    """A-005: on a reverse-complement record the physical order is 28S-ITS2-5.8S-ITS1-18S."""
+    from g2t import verify as vf
+
+    def h(region, s, e):
+        return vf.Hit(region=region, start=s, end=e, hmm_from=1, hmm_to=100, hmm_len=100, score=100.0, strand="-")
+
+    r = vf.regions([h("28s", 1, 200), h("5.8s", 451, 604), h("18s", 851, 1000)], 1000)
+    assert r.spans["its2"][:2] == (201, 450)
+    assert r.spans["its1"][:2] == (605, 850)
+    r2 = vf.regions([h("28s", 1, 200), h("5.8s", 451, 604)], 1000)  # 28S-ITS2-5.8S, no 18S
+    assert r2.spans["its2"][:2] == (201, 450)
+    assert r2.spans["its1"][:2] == (605, 1000)
+
+
+def test_read_codes_explicit_only_keeps_records_with_own_transl_table(tmp_path):
+    from g2t import verify as vf
+    def rec(acc, extra):
+        return (f"LOCUS       {acc}   10 bp    DNA   linear   INV 01-JAN-2020\nVERSION     {acc}.1\n"
+                f"FEATURES             Location/Qualifiers\n     CDS             1..9\n{extra}"
+                "ORIGIN\n        1 atgaaataa\n//\n")
+    f = tmp_path / "x.gb"
+    f.write_text(rec("AB000001", '                     /transl_table=2\n') + rec("AB000002", ""))
+    assert vf.read_codes([f], explicit_only=True) == {"AB000001.1": 2}
+    assert set(vf.read_codes([f])) == {"AB000001.1", "AB000002.1"}

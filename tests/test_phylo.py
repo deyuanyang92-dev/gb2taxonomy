@@ -211,3 +211,60 @@ def test_one_swapped_specimen_on_two_markers_is_not_synonymy():
             row("coi", "B1.1", "Beta y", "Alpha"), row("16s", "B1.1", "Beta y", "Alpha")]
     keep, _ = ph.intermixed_genera(rows, [])
     assert len(keep) == 4  # two records, one each way: swapped samples, flags stay
+
+
+def test_two_flagged_congeners_do_not_veto_each_other():
+    """F-011: A and B (one genus) are both contaminants placed in another family; B is not evidence for A."""
+    rng = random.Random(2)
+    base = "".join(rng.choice("ACGT") for _ in range(600))
+    foreign, other = _mut(base, 0.02, rng), _mut(base, 0.35, rng)
+    entries = {"A": (foreign, Tip("A", "Ophelia a", "Ophelia", "Opheliidae", True)),
+               "B": (_mut(foreign, 0.01, rng), Tip("B", "Ophelia b", "Ophelia", "Opheliidae", True)),
+               "O": (other, Tip("O", "Cirratulus sp.", "Cirratulus", "Cirratulidae", False)),
+               "F": (foreign, Tip("F", "Cirratulus f", "Cirratulus", "Cirratulidae", False))}
+    study = {k: v for k, v in entries.items() if v[1].study}
+    rows = [{"accession": a, "others": ["F"], "note": "sits in Cirratulidae (support 1.0)"} for a in ("A", "B")]
+    assert len(ph.distance_check(rows, study, entries)) == 2
+
+
+def test_no_shared_kmers_anywhere_does_not_veto():
+    """F-011: group and congener both at distance 1.0 (e.g. bacterial COI): the tree flag stands."""
+    rng = random.Random(3)
+    mk = lambda: "".join(rng.choice("ACGT") for _ in range(300))  # noqa: E731
+    entries = {"Q": (mk(), Tip("Q", "x y", "Gen", "Fam", True)), "T": (mk(), Tip("T", "x z", "Gen", "Fam", True)),
+               "C": (mk(), Tip("C", "c", "Cir", "Cirr", False))}
+    rows = [{"accession": "Q", "others": ["C"], "note": "sits in Cirr"}]
+    got = ph.distance_check(rows, {k: v for k, v in entries.items() if v[1].study}, entries)
+    assert len(got) == 1
+
+
+def test_marker_sets_genes_option_reaches_beyond_default_markers(tmp_path, monkeypatch):
+    import pandas as pd
+
+    from g2t import phylo, verify
+    (tmp_path / "labeled_genes").mkdir()
+    pd.DataFrame({"ACCESSION": ["AB1", "AB2"], "gene_type": ["cox2", "coi"], "Organism": ["Aus bus", "Aus bus"],
+                  "Genus": ["Aus", "Aus"], "Family": ["F", "F"]}).to_csv(
+        tmp_path / "labeled_genes" / "assigned_genes_types_all.csv", index=False)
+    monkeypatch.setattr(verify, "read_sequences", lambda inputs, keep: [("AB1.1", "", "ACGT"), ("AB2.1", "", "ACGT")])
+    assert set(phylo.marker_sets([], tmp_path, True, "")) == {"coi"}
+    assert set(phylo.marker_sets([], tmp_path, True, "", genes={"coi", "cox2"})) == {"coi", "cox2"}
+
+
+def test_build_tree_all_gap_columns_raises_clearly(tmp_path, monkeypatch):
+    import subprocess
+
+    def fake(args, **kw):  # aligner: every sequence gapped where the others have data
+        kw["stdout"].write(">s0\nA---\n>s1\n-A--\n>s2\n--A-\n>s3\n---A\n")
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(subprocess, "run", fake)
+    tools = ph.Tools("mafft", "mafft", "fasttree", "fasttree")
+    with pytest.raises(ph.NoAlignedColumns):
+        ph.build_tree({f"k{i}": "ACGT" for i in range(4)}, tools, tmp_path, threads=1, max_gap=0.5)
+
+
+def test_final_judged_flag_beats_ok_and_dropped_flag_is_ok():
+    j = {("MT1", "coi"): "flagged", ("MT1", "16s"): "ok", ("X1", "coi"): "flagged", ("Y1", "coi"): "not judged"}
+    got = ph.final_judged(j, kept={("MT1", "coi")})  # X1 flag was dropped (synonym genera)
+    assert got == {"MT1": "flagged", "X1": "ok", "Y1": "not judged"}

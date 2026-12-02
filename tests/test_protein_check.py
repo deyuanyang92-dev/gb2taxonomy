@@ -77,5 +77,10 @@ def test_genetic_code_from_record():
     org = "SOURCE\n  ORGANISM  {}\n            Eukaryota; Metazoa; {}.\nREFERENCE   1\n"
     assert genetic_code('FEATURES\n     CDS   1..9\n                     /transl_table=9\n') == 9
     assert genetic_code('     source    1..9\n                     /organelle="plastid:chloroplast"\n') == 11
-    assert genetic_code(org.format("Homo sapiens", "Chordata; Vertebrata; Mammalia")) == 2
+    vert = org.format("Homo sapiens", "Chordata; Vertebrata; Mammalia")
+    assert genetic_code(vert) == 1  # nuclear vertebrate gene (H3, EF1A): table 2 would make AGA/AGG stops
+    assert genetic_code('     source    1..9\n                     /organelle="mitochondrion"\n' + vert) == 2
+    titled = "TITLE     mitochondrial and nuclear genes\n" + vert  # reference title, not the organelle
+    assert genetic_code(titled) == 1
+    assert genetic_code(org.format("Zea mays", "Eukaryota; Viridiplantae; Streptophyta")) == 1
     assert genetic_code(org.format("Hesione sp.", "Annelida; Polychaeta")) == 5

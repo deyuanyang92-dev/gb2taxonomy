@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import logging
 import platform
 import sys
 import time
@@ -11,7 +12,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from g2t.runlog import redact_argv
 from g2t.utils import is_valid_output
+
+logger = logging.getLogger("g2t.run")
 
 
 @dataclass
@@ -51,9 +55,9 @@ def _run_step(
     if resume and is_valid_output(output_path):
         msg = f"Step {step_num} skipped (resume): {output_path}"
         log_lines.append(msg)
-        if not quiet:
-            print(msg)
+        logger.info(msg)
     else:
+        logger.info("Step %s: %s ...", step_num, module_path.rsplit(".", 1)[-1])
         mod = importlib.import_module(module_path)
         step_func = getattr(mod, func_name)
         result = step_func(**kwargs)
@@ -63,8 +67,7 @@ def _run_step(
             return f"Step {step_num} failed" + (f": {why}" if why else "") + (f" ({detail})" if detail else "")
         msg = f"Step {step_num} done: {output_path} ({result.rows} rows, {result.elapsed:.1f}s)"
         log_lines.append(msg)
-        if not quiet:
-            print(msg)
+        logger.info(msg)
 
     if fallback_dir and fallback_glob and not is_valid_output(output_path):
         _find_fallback(fallback_dir, fallback_glob, output_path, f"Step {step_num}")
@@ -94,7 +97,7 @@ def provenance(params: dict[str, Any]) -> dict[str, Any]:
     return {
         "release": RELEASE,
         "date": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-        "command": sys.argv,
+        "command": redact_argv(sys.argv),
         "platform": platform.platform(),
         "versions": versions,
         "parameters": params,
@@ -228,17 +231,46 @@ def run(
         from g2t.extract import discover_gb_files as _gb
         from g2t.verify import pipeline_step
 
-        if not quiet:
-            print("Step 2b: checking rRNA gene types against the sequences (g2t-verify)")
+        logger.info("Step 2b: checking rRNA gene types against the sequences (g2t-verify)")
         try:
             gbs, _, _ = _gb([p for p in input_files if Path(p).exists()])
             lines = pipeline_step([str(f) for f in gbs], out_root)
         except (Exception, SystemExit) as e:  # noqa: BLE001 - a failed check must not lose the annotation result
             lines = [f"Step 2b failed ({type(e).__name__}: {e}); rRNA types from the annotation"]
         log_lines.extend(lines)
-        if not quiet:
-            for line in lines:
-                print("  " + line)
+        for line in lines:
+            logger.info("  " + line)
+    else:
+        # a --no-verify (re)run after a run with verify: the tables still hold verify's changes
+        from g2t.verify import restore_annotation
+
+        back = restore_annotation(out_root / "labeled_genes")
+        if back:
+            msg = "--no-verify: restored the annotation-only tables of a previous verify run: " + ", ".join(back)
+            log_lines.append(msg)
+            logger.info(msg)
+
+    # --resume must not reuse 3/3b/4 outputs made with other settings (step 2b rewrites the
+    # assigned table, so switching --no-verify on/off invalidates the voucher table too)
+    params_file = out_root / ".g2t_params.json"
+    # also: every setting of steps 3/3b/4/5 and the hash of the assigned table (a re-run step 1/2/2b that
+    # changed it must invalidate the later steps; A-009)
+    params = json.loads(json.dumps({
+        "skip_reconcile": bool(skip_reconcile), "reconcile_min_confidence": reconcile_min_confidence,
+        "skip_verify": bool(skip_verify), "skip_screen": bool(skip_screen),
+        "normalize_columns": bool(normalize_columns), "voucher_extra": voucher_extra or {},
+        "organize_extra": organize_extra or {},
+        "assigned_sha256": _sha256(str(out_assigned_all)) if Path(out_assigned_all).exists() else None,
+    }, default=str, sort_keys=True))
+    try:
+        old_params = json.loads(params_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        old_params = None
+    resume_late = resume and old_params == params
+    if resume and not resume_late:
+        msg = "Reconcile settings changed (or unknown) since the last run: re-running steps 3, 3b and 4"
+        log_lines.append(msg)
+        logger.info(msg)
 
     # --- Step 3: Voucher ---
     step3_kwargs: dict[str, Any] = dict(
@@ -252,7 +284,7 @@ def run(
     err = _run_step(
         step_num=3,
         skip=skip_voucher,
-        resume=resume,
+        resume=resume_late,
         output_path=out_updated_voucher,
         module_path="g2t.voucher",
         func_name="build_species_vouchers",
@@ -268,21 +300,6 @@ def run(
         steps_completed += 1
 
     # --- Step 3b: Reconcile voucher variants ---
-    # --resume must not reuse 3b/4 outputs made with other reconcile settings
-    params_file = out_root / ".g2t_params.json"
-    params = {"skip_reconcile": bool(skip_reconcile), "reconcile_min_confidence": reconcile_min_confidence,
-              "skip_verify": bool(skip_verify)}
-    try:
-        old_params = json.loads(params_file.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        old_params = None
-    resume_late = resume and old_params == params
-    if resume and not resume_late:
-        msg = "Reconcile settings changed (or unknown) since the last run: re-running steps 3b and 4"
-        log_lines.append(msg)
-        if not quiet:
-            print(msg)
-
     organize_input = out_updated_voucher
     if not skip_reconcile:
         from g2t.reconcile import ReconcileConfig
@@ -306,7 +323,6 @@ def run(
             return _fail(err)
         organize_input = out_reconciled
         steps_completed += 1
-    params_file.write_text(json.dumps(params), encoding="utf-8")
 
     # --- Step 4: Organize ---
     step4_kwargs = dict(
@@ -330,14 +346,15 @@ def run(
         return _fail(err)
     if not skip_organize:
         steps_completed += 1
+        # only now: a run that stopped before step 4 must not make the old matrix look current (A-009)
+        params_file.write_text(json.dumps(params), encoding="utf-8")
 
     # --- Step 5: contamination / misidentification screen (default) ---
     if not skip_screen and out_organized.exists():
         from g2t.extract import discover_gb_files as _gb5
         from g2t.screen import pipeline_step as screen_step
 
-        if not quiet:
-            print("Step 5: screening for contaminated / misidentified sequences (g2t-screen)")
+        logger.info("Step 5: screening for contaminated / misidentified sequences (g2t-screen)")
         try:
             gbs5, _, _ = _gb5([p for p in input_files if Path(p).exists()])
             lines5 = screen_step([str(f) for f in gbs5], out_root)
@@ -345,9 +362,8 @@ def run(
         except (Exception, SystemExit) as e:  # noqa: BLE001 - the matrix is already written
             lines5 = [f"Step 5 failed ({type(e).__name__}: {e}); matrix written without screen flags"]
         log_lines.extend(lines5)
-        if not quiet:
-            for line in lines5:
-                print("  " + line)
+        for line in lines5:
+            logger.info("  " + line)
 
     elapsed = time.monotonic() - start_time
     prov = provenance(run_params)

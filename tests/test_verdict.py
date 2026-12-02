@@ -150,3 +150,26 @@ def test_dataset_family_conflict_is_check():
                         "ds_best_pident": 97.0}])
     r = combine(blast=bl).iloc[0]
     assert r["flag"] == "CHECK" and "数据集内" in r["why"]
+
+
+def test_non_animal_dataset_is_not_flagged_for_not_metazoa():
+    """F-019: the expected kingdom comes from the run's records, not a hard-coded Metazoa."""
+    def inv(tax):
+        return pd.DataFrame([dict(accession="P.1", gene="rbcl", organism="Zea mays", family="Poaceae", taxonomy=tax)])
+
+    plant = "Eukaryota; Viridiplantae; Streptophyta; Liliopsida"
+    v = combine(inventory=inv(plant), taxon="Poaceae")
+    assert "后生动物" not in v.why.iloc[0] and "Metazoa" not in v.why.iloc[0]
+    # an odd record in an animal dataset is still flagged
+    both = pd.concat([inv("Eukaryota; Metazoa; Annelida").assign(accession=x) for x in ("M.1", "N.1")]
+                     + [inv(plant).assign(accession="Q.1")])
+    v = combine(inventory=both, taxon="Poaceae").set_index("accession")
+    assert "不是后生动物" in v.at["Q", "why"] and "后生动物" not in v.at["M", "why"]
+
+
+def test_two_far_families_stay_contaminant_when_kmer_adds_a_near_flag():
+    """F-018: tree + BLAST both say another family; a same_species_far k-mer flag must not downgrade it."""
+    v = combine(kmer=_df(accession="A.1", gene="16s", organism="x", flag="same_species_far"),
+                tree=_df(accession="A.1", gene="16s", organism="x", flag="outside_family"),
+                blast=_df(accession="A.1", gene="16s", conflict_rank="family", gate="actionable", lca_rank="family"))
+    assert v.verdict.tolist() == ["likely_contaminant"]

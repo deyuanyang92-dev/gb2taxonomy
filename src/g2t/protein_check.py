@@ -82,7 +82,8 @@ def six_frames(seq: str, table: int = 5) -> list[tuple[str, str]]:
     end the search."""
     from Bio.Seq import Seq
 
-    s = Seq(seq.upper().replace("U", "T"))
+    # GenBank allows IUPAC letters only, but a gap or stray character would raise TranslationError: make it N
+    s = Seq(re.sub(r"[^ACGTRYKMSWBDHVN]", "N", seq.upper().replace("U", "T")))
     out = []
     for strand, x in (("+", s), ("-", s.reverse_complement())):
         for f in range(3):
@@ -99,7 +100,9 @@ _PLASTID = re.compile(r'/organelle="(?:plastid|chloroplast)')
 
 def genetic_code(record: str) -> int:
     """NCBI translation table for a GenBank record's text: its CDS /transl_table, else 11 for plastids,
-    2 for vertebrates, else 5 (invertebrate mitochondrial: the markers g2t checks are mostly invertebrate
+    1 for plants (nuclear and mitochondrial alike), 2 for vertebrates only when the record is
+    mitochondrial (a nuclear vertebrate gene such as H3 or EF1A uses table 1: table 2 would turn AGA/AGG
+    into stops), else 5 (invertebrate mitochondrial: the markers g2t checks are mostly invertebrate
     mitochondrial genes). Untyped records rarely carry a CDS, so the organelle and lineage decide."""
     m = _TRANSL.search(record)
     if m:
@@ -108,8 +111,13 @@ def genetic_code(record: str) -> int:
         return 11
     i = record.find("\n  ORGANISM")
     j = record.find("\nREFERENCE", i)
-    if i >= 0 and "Vertebrata" in record[i:j if j > 0 else i + 2000]:
-        return 2
+    lin = record[i:j if j > 0 else i + 2000] if i >= 0 else ""
+    if "Viridiplantae" in lin:
+        return 1
+    if "Vertebrata" in lin:
+        return 2 if '/organelle="mitochondri' in record else 1  # source feature only: titles also say "mitochondrial"
+    if "Platyhelminthes" in lin or "Echinodermata" in lin:
+        return 9  # NCBI Taxonomy mitochondrial code of both phyla
     return 5
 
 

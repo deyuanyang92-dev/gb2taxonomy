@@ -78,8 +78,25 @@ def _flag(ev: _Ev, layer: str, reason: str, far: bool) -> None:
     (ev.far_f if far else ev.near_f).add(FAMILY_OF[layer] if ev.strict else layer)
 
 
+def _kingdom(tx: str) -> str:
+    """The first lineage word below the root ('Eukaryota; Metazoa; ...' -> 'Metazoa'; 'Bacteria; ...' -> 'Bacteria')."""
+    parts = [p.strip() for p in str(tx or "").split(";") if p.strip()]
+    parts = [p for p in parts if p not in ("cellular organisms", "root")]
+    if len(parts) > 1 and parts[0] == "Eukaryota":
+        return parts[1]
+    return parts[0] if parts else ""
+
+
+def _expected_kingdom(inventory: dict) -> str:
+    """The commonest kingdom of the run's records (Metazoa when there is no taxonomy to go by)."""
+    from collections import Counter
+
+    c = Counter(k for r in inventory.values() if (k := _kingdom(r.get("taxonomy", ""))))
+    return max(c, key=lambda k: (c[k], k == "Metazoa")) if c else "Metazoa"  # a tie goes to Metazoa
+
+
 def _flag_why(v: str, reasons: list[str], rec: dict | None, taxon: str, ran: tuple[str, ...],
-              unverified: list[dict], bl: list[dict]) -> tuple[str, str]:
+              unverified: list[dict], bl: list[dict], kingdom: str = "Metazoa") -> tuple[str, str]:
     """CHECK / OK / NA and the reason. CHECK means 'a person should look', not 'this is contaminated'."""
     why: list[str] = []
     if v in CHECK_VERDICTS:
@@ -88,8 +105,9 @@ def _flag_why(v: str, reasons: list[str], rec: dict | None, taxon: str, ran: tup
         why.append("方向反了（反向互补提交），序列本身需翻转")
     if rec:
         tx = str(rec.get("taxonomy", "") or "")
-        if tx and "Metazoa" not in tx:
-            why.append("声明的物种不是后生动物（" + "; ".join(tx.split("; ")[:2]) + "）")
+        if tx and kingdom and kingdom not in tx:
+            label = "后生动物" if kingdom == "Metazoa" else kingdom
+            why.append(f"声明的物种不是{label}（" + "; ".join(tx.split("; ")[:2]) + "）")
         fam = str(rec.get("family", "") or "")
         if taxon and fam and fam != taxon:
             why.append(f"声明的科 {fam} 不是研究类群 {taxon}")
@@ -106,8 +124,8 @@ def _flag_why(v: str, reasons: list[str], rec: dict | None, taxon: str, ran: tup
             break
     for r in bl:
         lt, lr = str(r.get("blast_lca_taxon") or ""), str(r.get("blast_lca_rank") or "")
-        bp = r.get("blast_lca_best_pident")
-        if bp is None or pd.isna(bp) or float(bp) < 85.0:
+        bp = pd.to_numeric(r.get("blast_lca_best_pident"), errors="coerce")  # "" (filled NaN) -> NaN
+        if pd.isna(bp) or float(bp) < 85.0:
             continue  # a ~78% hit to unrelated phyla is noise (no close reference), not evidence
         if lt == "mixed" or lr == "phylum":
             rank = "门以上（mixed）" if lt == "mixed" else "门 " + lt
@@ -150,6 +168,7 @@ def combine(kmer=None, tree=None, blast=None, trans=None, organisms: dict[str, s
             rs += d.get((a, ""), [])
         return rs
 
+    kingdom = _expected_kingdom(inv)  # the study group's kingdom, not always Metazoa
     out = []
     for a, g in sorted(targets):
         ev = _Ev(strict)
@@ -196,7 +215,7 @@ def combine(kmer=None, tree=None, blast=None, trans=None, organisms: dict[str, s
         resolved = any(_true(r.get("resolved", r.get("agrees"))) for r in agreeing)
         confirmed = next((r.get("confirmed_rank", "") for r in agreeing if r.get("confirmed_rank")), "")
         if len(fams) >= 2:
-            if not near_f:
+            if not near_f or len(far_f) >= 2:  # two independent families both say another family (F-018)
                 v = "likely_contaminant"
             elif not far_f:
                 v = "likely_misidentified"
@@ -226,7 +245,7 @@ def combine(kmer=None, tree=None, blast=None, trans=None, organisms: dict[str, s
             v = "likely_contaminant" if far_f else "likely_misidentified"
         flag, why = _flag_why(v, reasons, inv.get((a, g)) or next(
             (x for (aa, _), x in inv.items() if aa == a and not g), None), taxon, ran,
-            [r for r in rows_for(k, a, g) if r["flag"] == "ncbi_unverified"], bl)
+            [r for r in rows_for(k, a, g) if r["flag"] == "ncbi_unverified"], bl, kingdom)
         out.append(dict(flag=flag, why=why, accession=a, gene=g, organism=org, verdict=v, layers=";".join(uniq),
                         reasons="; ".join(reasons), confirmed_rank=confirmed))
     return pd.DataFrame(out, columns=COLS)

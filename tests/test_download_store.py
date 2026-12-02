@@ -256,7 +256,7 @@ def test_download_skips_report_queries_unless_asked(tmp_path, fake, monkeypatch)
     orig = dl.count
     monkeypatch.setattr(dl, "count", lambda t: terms.append(t) or orig(t))
     download("Priapulidae", str(tmp_path), DownloadOptions(), progress=False, audit=False)
-    assert len(terms) == 1  # only the selection itself
+    assert len(terms) == 2  # the selection, and the taxon total for the "not every record" notice
     terms.clear()
     res = download("Priapulidae", str(tmp_path), DownloadOptions(), progress=False)
     assert len(terms) == 6 and "excluded" in res.audit  # selection + 5 audit counts (RefSeq is kept by default)
@@ -432,3 +432,47 @@ def test_pipeline_cli_returns_zero_on_success(monkeypatch, tmp_path):
 
     monkeypatch.setattr(_pipeline, "run", lambda **kw: PipelineResult(success=True, output_dir=str(tmp_path)))
     assert _cli.main_pipeline(["-i", "x", "-o", str(tmp_path), "--quiet"]) == 0
+
+
+# run log (g2t-download.log, time-stamped steps; 2026-12-02: users found the download silent)
+def test_download_writes_log_file_with_header_steps_and_summary(tmp_path, fake, capsys):
+    fake["list"] = accs("AB", 3)
+    assert dl.main(["-t", "Priapulidae", "-o", str(tmp_path)]) == 0
+    err = capsys.readouterr().err
+    assert "resolving taxon" in err and "[1/1]" in err and "finished, elapsed" in err
+    log = (tmp_path / "g2t-download.log").read_text(encoding="utf-8")
+    for want in ("g2t-download v", "command: ", "working directory: ", "taxon: Priapulidae (txid37891, family)",
+                 "selection 'markers'", "record store", "summary: Priapulidae", "finished, elapsed"):
+        assert want in log, want
+    # a second run is appended after a separator, not overwritten
+    assert dl.main(["-t", "Priapulidae", "-o", str(tmp_path), "-q"]) == 0
+    log2 = (tmp_path / "g2t-download.log").read_text(encoding="utf-8")
+    assert log2.startswith(log) and "=" * 100 in log2 and log2.count("command: ") == 2
+
+
+def test_quiet_keeps_progress_out_of_console_but_in_log(tmp_path, fake, capsys):
+    fake["list"] = accs("AB", 3)
+    assert dl.main(["-t", "Priapulidae", "-o", str(tmp_path), "-q"]) == 0
+    assert "resolving taxon" not in capsys.readouterr().err
+    assert "resolving taxon" in (tmp_path / "g2t-download.log").read_text(encoding="utf-8")
+
+
+def test_dry_run_writes_no_log_file(tmp_path, fake):
+    fake["list"] = accs("AB", 3)
+    dl.main(["-t", "Priapulidae", "-o", str(tmp_path / "o"), "-n"])
+    assert not (tmp_path / "o").exists()
+
+
+def test_since_rewrites_batch_files_for_annotation_only_update(tmp_path, fake, monkeypatch):
+    """F-022: a modified record that keeps its accession.version is fetched again; the batch files must change."""
+    fake["list"] = accs("AB", 4)
+    download("Priapulidae", str(tmp_path), DownloadOptions(), progress=False)
+    assert "UPDATED" not in "".join(f.read_text() for f in (tmp_path / "markers").glob("batch_*.gb"))
+    _set_date(tmp_path / "markers", "2026-01-10")
+    orig = _rec
+    monkeypatch.setitem(globals(), "_rec", lambda acc, length=60: orig(acc, length).replace("record", "UPDATED record"))
+    fake["mdat"] = ["AB000003.1"]  # same accession.version, new annotation
+    res = download("Priapulidae", str(tmp_path), DownloadOptions(since="auto"), progress=False)
+    assert res.fetched == 1
+    text = "".join(f.read_text() for f in (tmp_path / "markers").glob("batch_*.gb"))
+    assert text.count("UPDATED record AB000003.1") == 1

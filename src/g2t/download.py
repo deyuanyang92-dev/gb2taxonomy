@@ -15,6 +15,7 @@ import argparse
 import gzip
 import hashlib
 import json
+import logging
 import os
 import re
 import socket
@@ -35,6 +36,7 @@ from g2t.recstore import DirStore, RecordStore, iter_records
 
 # Nuclear records above LARGE_BP (chromosomes, scaffolds, TSA masters) are skipped unless --include-large.
 # Organelle records are never length-capped. plastid[filter] matches nothing and mitochondri* is truncated by Entrez.
+log = logging.getLogger("g2t.download")
 LARGE_BP = 100_000
 EFETCH_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
 TIMEOUT = 60  # s without data before a request is retried
@@ -150,7 +152,8 @@ def _call(fn: Callable, parse: bool, retries: int = 10, **kw):
             if i == retries - 1:
                 raise
             wait = min(2**i * 2, 120)
-            print(f"   retry {i + 1}/{retries - 1} ({type(e).__name__}: {str(e)[:80]}) in {wait}s", file=sys.stderr)
+            log.warning("NCBI request failed (%s: %s), retry %d/%d in %ds",
+                        type(e).__name__, str(e)[:80], i + 1, retries - 1, wait)
             time.sleep(wait)
 
 
@@ -285,9 +288,9 @@ def _fetch_batch(ids: list[str], header_only: bool = False) -> tuple[list[str], 
             txt = _efetch_text(ids, header_only=True) if header_only else _efetch_text(ids)
             if _batch_complete(txt, ids):
                 return ids, txt
-            print(f"   batch of {len(ids)}: got {_n_records(txt)} records, retrying", file=sys.stderr)
+            log.warning("batch of %d: got %d records, retrying", len(ids), _n_records(txt))
         except Exception as e:  # noqa: BLE001
-            print(f"   batch of {len(ids)}: {type(e).__name__}, retrying", file=sys.stderr)
+            log.warning("batch of %d: %s, retrying", len(ids), type(e).__name__)
         time.sleep(2**attempt)
     return ids, None
 
@@ -317,7 +320,7 @@ def _esummary(ids: list[str], batch: int, delay: float, workers: int = 1) -> tup
                 docs += fu.result()
             except Exception as e:  # noqa: BLE001  (reported; the caller decides)
                 missing += len(futs[fu])
-                print(f"   esummary of {len(futs[fu])} ids: {type(e).__name__}", file=sys.stderr)
+                log.warning("esummary of %d ids: %s", len(futs[fu]), type(e).__name__)
     return docs, missing
 
 
@@ -339,12 +342,16 @@ def resolve_accessions(ids: list[str], batch: int, delay: float, workers: int = 
     return list(dict.fromkeys(out)), unknown
 
 
+_ACC_LINE = re.compile(r"(?:[A-Za-z]{2}_[A-Za-z]{0,6}|[A-Za-z]{1,6})\d{5,}(\.\d+)?")
+
+
 def read_accession_file(path: str) -> list[str]:
     """One accession per line (first column of a .csv/.tsv; a header line and # comments are skipped)."""
     out = []
-    for line in Path(path).read_text(encoding="utf-8").splitlines():
+    for line in Path(path).read_text(encoding="utf-8-sig").splitlines():  # -sig: Excel's BOM
         x = re.split(r"[,\t ]", line.strip(), maxsplit=1)[0].strip().strip('"')
-        if x and not x.startswith("#") and re.fullmatch(r"[A-Za-z]{1,6}_?\d{5,}(\.\d+)?", x):
+        # NZ_CP012345.1 / NC_012345.1 (RefSeq: two letters, "_", then letters+digits or digits)
+        if x and not x.startswith("#") and _ACC_LINE.fullmatch(x):
             out.append(x)
     return out
 
@@ -373,8 +380,7 @@ def _write_summary(path: Path, accs: list[str], batch: int, delay: float, worker
         rows[a] = [a, str(int(d.get("Length", 0))), day(d.get("CreateDate")), day(d.get("UpdateDate")),
                    str(int(d.get("TaxId", 0))), str(d.get("Title", "")).replace("\t", " ")]
     if missing:
-        print(f"   summary.tsv: {missing} records without length/dates; run the download again to add them",
-              file=sys.stderr)
+        log.warning("summary.tsv: %d records without length/dates; run the download again to add them", missing)
     tmp = path.with_suffix(".tmp")
     with open(tmp, "w", encoding="utf-8") as fh:
         fh.write("\t".join(SUMMARY_COLUMNS) + "\n")
@@ -407,8 +413,8 @@ def _changes(old: list[str], new: list[str]) -> list[tuple[str, str, str]]:
     return rows
 
 
-def _acc_list(term: str, total: int, delay: float, workers: int) -> list[str]:
-    """accession.version list of a query; pages are fetched in parallel."""
+def _acc_list(term: str, total: int, delay: float, workers: int, what: str = "") -> list[str]:
+    """accession.version list of a query; pages are fetched in parallel. With ``what``, progress is logged."""
     from Bio import Entrez
 
     if total == 0:
@@ -429,16 +435,40 @@ def _acc_list(term: str, total: int, delay: float, workers: int) -> list[str]:
             webenv=r["WebEnv"],
             query_key=r["QueryKey"],
         )
-        return start, [x.strip() for x in txt.split() if x.strip()]
+        # an XML/HTML error reply is not a list of accessions: keep only accession-shaped tokens (A-002)
+        page = [x for x in (y.strip() for y in txt.split()) if _ACC_LINE.fullmatch(x)]
+        return start, page
+
+    def _page_checked(start: int) -> tuple[int, list[str]]:
+        """A page must hold min(5000, total - start) accessions; a short page (expired WebEnv, truncated
+        reply) is fetched again; still short -> RuntimeError, never a silent partial list (G2-009, A-002)."""
+        want = min(5000, total - start)
+        got: list[str] = []
+        for attempt in range(3):
+            _, got = _page(start)
+            if len(got) >= want:
+                return start, got
+            log.warning("accession page at %d holds %d of %d accessions (try %d/3)", start, len(got), want,
+                        attempt + 1)
+            time.sleep(2 * (attempt + 1))
+        raise RuntimeError(
+            f"accession list incomplete: page at {start} holds {len(got)} of {want} accessions after 3 tries; "
+            "NCBI reply cut or WebEnv expired. Run again."
+        )
 
     with ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
         pfuts = []
         for start in range(0, total, 5000):
-            pfuts.append(ex.submit(_page, start))
+            pfuts.append(ex.submit(_page_checked, start))
             time.sleep(delay)
-        for pf in as_completed(pfuts):
+        step = max(1, len(pfuts) // 10)
+        if what:
+            log.info("%s: %s accessions in %d pages of 5,000", what, f"{total:,}", len(pfuts))
+        for k, pf in enumerate(as_completed(pfuts), 1):
             pstart, page = pf.result()
             pages[pstart] = page
+            if what and len(pfuts) > 1 and (k % step == 0 or k == len(pfuts)):
+                log.info("%s: page %d/%d", what, k, len(pfuts))
     return list(dict.fromkeys(a for p in sorted(pages) for a in pages[p]))
 
 
@@ -461,7 +491,7 @@ def _since_date(since: str, prev: dict, prev_list: list[str], query_changed: boo
     if not since:
         return ""
     if not prev_list or query_changed or not prev.get("complete"):
-        print("   --since: no complete earlier download of this selection, downloading the full list", file=sys.stderr)
+        log.info("--since: no complete earlier download of this selection, downloading the full list")
         return ""
     if since == "auto":
         d = date.fromisoformat(prev["date"]) - timedelta(days=SINCE_MARGIN_DAYS)
@@ -542,7 +572,7 @@ def audit_selection(
                         suspects.append((a, key))
         except Exception as e:  # noqa: BLE001 - the audit must never break a download
             counts[key] = -1  # failed: reported as not checked, never as zero
-            print(f"   WARNING audit {key}: {type(e).__name__}, not checked", file=sys.stderr)
+            log.warning("audit %s: %s, not checked", key, type(e).__name__)
         time.sleep(delay)
     return counts, suspects
 
@@ -590,10 +620,14 @@ def download(
         total = len(ids)
         o = replace(o, since="")  # the list is the selection: nothing to search for
     else:
+        log.info("resolving taxon %r in NCBI Taxonomy", taxon)
         tid, name, rank, lineage = resolve_taxon(taxon)
+        log.info("taxon: %s (txid%s, %s)", name, tid, rank)
         term, tag = build_query(tid, o)
         total = count(term)
     base = f"txid{tid}[Organism:exp]"
+    log.info("selection '%s': %s records", tag, f"{total:,}")
+    log.info("query: %s", term)
     comp_q = [
         ("all", ""),
         ("wgs", " AND wgs[filter]"),
@@ -607,6 +641,8 @@ def download(
     # composition and per-gene counts are ~23 slow searches: only for dry runs or report=True
     jobs = ([(k, base + q) for k, q in comp_q] + gene_q) if (dry_run or report) and accessions is None else []
     counts: dict[str, int] = {}
+    if jobs:
+        log.info("counting the taxon's records by type and gene: %d NCBI searches", len(jobs))
     with ThreadPoolExecutor(max_workers=max(1, o.workers)) as ex:
         cfuts = {}
         for k, q in jobs:
@@ -629,7 +665,16 @@ def download(
         per_gene=per_gene,
     )
     if audit and accessions is None and tid:
+        log.info("completeness audit: %d NCBI searches (--no-audit skips it)", len(audit_checks(tid, term, o)))
         res.audit, res.suspects = audit_selection(tid, term, o, delay)
+        for line in describe_audit(res):
+            log.info(line)
+    if accessions is None and tid:
+        # the reminder of what is left out; the audit's "excluded" search already holds the number
+        n_out = res.audit.get("excluded", -1)
+        taxon_total = total if o.all else (total + n_out if n_out >= 0 else count(base))
+        for line in selection_notice(o, name, total, taxon_total):
+            log.warning(line)
     mfile = out / "manifest.json"
     if total == 0 and not mfile.exists():
         return res
@@ -646,20 +691,20 @@ def download(
     if since:
         # only records created or modified since the last download (NCBI modification date, [MDAT])
         sterm = f"({term}) AND {since}:3000[MDAT]"
-        cand = _acc_list(sterm, count(sterm), delay, o.workers)
+        cand = _acc_list(sterm, count(sterm), delay, o.workers, what="modified records")
         # the accession list itself is always the full current list: records indexed late, moved into the
         # taxon without a new MDAT, or removed from NCBI are found only by it; MDAT only marks stale records
-        accs = _acc_list(term, total, delay, o.workers)
+        accs = _acc_list(term, total, delay, o.workers, what="accession list")
         res.since = since
         res.candidates = len(cand)
     elif accessions is not None:
         accs, unknown = resolve_accessions(ids, o.batch, delay, o.workers)
         if unknown:
-            print(f"   {len(unknown)} accessions not found in NCBI nuccore: {', '.join(unknown[:10])}"
-                  + (" ..." if len(unknown) > 10 else ""), file=sys.stderr)
+            log.warning("%d accessions not found in NCBI nuccore: %s%s", len(unknown), ", ".join(unknown[:10]),
+                        " ..." if len(unknown) > 10 else "")
     else:
         # the accession list is always refreshed: NCBI adds and removes records between runs
-        accs = _acc_list(term, total, delay, o.workers)
+        accs = _acc_list(term, total, delay, o.workers, what="accession list")
     res.count = len(accs)
     if o.summary_only:  # like kingfisher annotate: the esummary table, no records
         if not dry_run:
@@ -695,18 +740,24 @@ def download(
     if since:
         # a record modified since the last run may keep its accession.version (annotation-only update):
         # it is stored already, but stale, so it is fetched again
-        stale = [a for a in cand if a in set(accs) and a not in set(missing)]
+        accs_set, missing_set = set(accs), set(missing)
+        stale = [a for a in cand if a in accs_set and a not in missing_set]
         if stale and not dry_run and isinstance(st, DirStore):
             st.prune(set(st.where) - set(stale))  # drop the old copies, or prune would keep both
         missing += stale
     res.reused = len(accs) - len(missing)
     res.to_fetch = len(missing)
+    log.info("record store %s: %s of %s records already stored, %s to fetch",
+             "(none, --no-store)" if o.no_store else spath, f"{res.reused:,}", f"{len(accs):,}", f"{res.to_fetch:,}")
     if dry_run:
         st.close()
         return res
     out.mkdir(parents=True, exist_ok=True)
     batches = [missing[i : i + o.batch] for i in range(0, len(missing), o.batch)]
     res.batches = len(batches)
+    if batches:
+        log.info("fetching %d batches of up to %d records, %d parallel requests%s", len(batches), o.batch,
+                 max(1, min(o.workers, len(batches))), "" if progress else " (progress lines off: --quiet)")
     t0 = time.monotonic()
     failed_ids: list[str] = []
     workers = max(1, min(o.workers, len(batches) or 1))
@@ -723,8 +774,8 @@ def download(
             else:
                 res.fetched += st.put_many(iter_records(txt.splitlines(keepends=True)))
             if progress:
-                print(f"   {_progress(i, len(batches), len(ids), res.fetched, time.monotonic() - t0)}"
-                      + ("" if txt else "  (batch FAILED, will split)"), file=sys.stderr, flush=True)
+                log.info("%s%s", _progress(i, len(batches), len(ids), res.fetched, time.monotonic() - t0),
+                         "" if txt else "  (batch FAILED, will split)")
     # split failing batches until the failing records are isolated
     while retry:
         ids = retry.pop()
@@ -733,7 +784,7 @@ def download(
             if txt is None:
                 failed_ids += ids
                 res.failed += 1
-                print(f"   record {ids[0]}: FAILED", file=sys.stderr)
+                log.warning("record %s: FAILED", ids[0])
             else:
                 res.fetched += st.put_many(iter_records(txt.splitlines(keepends=True)))
             continue
@@ -753,13 +804,19 @@ def download(
         nb = (len(have) + o.batch - 1) // o.batch
         unchanged = (
             not failed_ids
+            and not res.fetched  # a stale record keeps its accession list but its text changed: rewrite
             and prev.get("complete")
             and prev.get("query") == term
             and prev.get("options", {}).get("batch") == o.batch
             and prev.get("accessions_sha1") == hashlib.sha1("\n".join(accs).encode()).hexdigest()
             and sorted(f.name for f in out.glob("batch_*.gb")) == [f"batch_{b + 1:04d}.gb" for b in range(nb)]
         )
+        if not unchanged:
+            log.info("writing %d batch files to %s", nb, out)
+        wstep = max(1, nb // 10)
         for b in range(0 if unchanged else nb):  # nothing new: keep the existing batch files
+            if nb >= 20 and (b + 1) % wstep == 0:
+                log.info("batch files: %d/%d written", b + 1, nb)
             f = out / f"batch_{b + 1:04d}.gb"
             tmp = f.with_suffix(".tmp")
             with open(tmp, "w", encoding="utf-8") as fh:
@@ -827,6 +884,30 @@ def download(
     mfile.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     _write_audit(out, res)
     return res
+
+
+def selection_notice(o: DownloadOptions, name: str, total: int, taxon_total: int) -> list[str]:
+    """Reminder of what the selection holds compared with every NCBI record of the taxon.
+
+    The default ("markers") is not every record: users who expect the NCBI web download (Send to > File >
+    GenBank (full), all records of the search) must be told, every run, and told how to get it (--all).
+    """
+    if o.all:
+        out = [f"--all: every NCBI nucleotide record of {name}, {total:,} records "
+               "(the same set as the NCBI web search 'txid[Organism:exp]', Send to > File > GenBank (full))"]
+        if total > 100_000:
+            # measured 2026-11-13 (Annelida): 3 workers 152-173 records/s, 10 workers (API key) 331 records/s
+            out.append(f"large download: {total:,} records; at 150-330 records/s about "
+                       f"{total / 330 / 3600:.1f}-{total / 150 / 3600:.1f} h. Check free space (df -h); "
+                       "an interrupted run resumes when the same command is run again")
+        return out
+    if taxon_total > total:
+        return [f"NOTE: not every record. NCBI holds {taxon_total:,} nucleotide records of {name}; this selection "
+                f"keeps {total:,} and leaves out {taxon_total - total:,}"
+                + ("" if (o.mito or o.mitogenome or o.gene or o.query or o.minlen or o.maxlen)
+                   else " (WGS and TSA contigs, mRNA, RefSeq models, nuclear records > 100 kb)")
+                + ". For every record, as the NCBI web download (Send to > File > GenBank (full)), add --all"]
+    return []
 
 
 def _progress(done: int, total: int, batch_n: int, records: int, elapsed: float) -> str:
@@ -903,7 +984,9 @@ def _positive(v: str) -> int:
 def add_selection_args(p: argparse.ArgumentParser) -> None:
     """Selection, update and run options (shared with wrappers that supply taxon/output/credentials)."""
     g = p.add_argument_group("selection (default: marker records, see README)")
-    g.add_argument("--all", action="store_true", help="all records, incl. WGS, mRNA and RefSeq")
+    g.add_argument("--all", action="store_true",
+                   help="all records, incl. WGS, mRNA and RefSeq: the same records as the NCBI web "
+                   "download (Send to > File > GenBank (full))")
     g.add_argument("--mito", action="store_true", help="mitochondrial records only")
     g.add_argument("--mitogenome", action="store_true",
                    help="mitogenomes: mitochondrial records >= 10 kb, complete or partial, whatever the title says")
@@ -1035,7 +1118,37 @@ def main(argv: list[str] | None = None) -> int:
         p.error(f"no accessions found in {a.accessions}")
     name = a.taxon or Path(a.accessions).stem
     out = a.output or f"{str(name).replace(' ', '_')}_gb"
-    res = download(
+    from g2t import runlog
+
+    # dry runs write nothing, not even the log file
+    rl = runlog.start("g2t.download", "g2t-download", None if a.dry_run else Path(out) / "g2t-download.log",
+                      quiet=a.quiet)
+    try:
+        res = _run_main(a, out, accs)
+    except KeyboardInterrupt:
+        log.error("interrupted; records fetched so far are kept: run the same command again to resume")
+        rl.close("stopped")
+        return 130
+    except Exception as e:
+        log.exception("failed: %s: %s", type(e).__name__, e)
+        log.error("run the same command again to resume; records fetched so far are kept")
+        rl.close("failed")
+        return 1
+    for line in describe(res, a.dry_run):
+        print(line)  # the result goes to stdout (and the log file), progress to stderr
+        rl.to_file("summary: " + line)
+    if a.validate and not a.dry_run:
+        from Bio import SeqIO
+
+        n = sum(1 for f in sorted(Path(res.out_dir).glob("batch_*.gb")) for _ in SeqIO.parse(str(f), "genbank"))
+        print(f"validated: {n} records parse with Biopython")
+        log.info("validated: %d records parse with Biopython", n)
+    rl.close("finished" if not res.failed else f"finished with {res.failed} failed records")
+    return 1 if res.failed else 0
+
+
+def _run_main(a: argparse.Namespace, out: str, accs: list[str] | None) -> DownloadResult:
+    return download(
         a.taxon or "",
         out,
         options_from_args(a),
@@ -1048,14 +1161,6 @@ def main(argv: list[str] | None = None) -> int:
         accessions=accs,
         audit=not getattr(a, "no_audit", False),
     )
-    for line in describe(res, a.dry_run):
-        print(line)
-    if a.validate and not a.dry_run:
-        from Bio import SeqIO
-
-        n = sum(1 for f in sorted(Path(res.out_dir).glob("batch_*.gb")) for _ in SeqIO.parse(str(f), "genbank"))
-        print(f"validated: {n} records parse with Biopython")
-    return 1 if res.failed else 0
 
 
 if __name__ == "__main__":

@@ -104,3 +104,34 @@ def test_audit_tsv_readable_by_download_a(tmp_path: Path):
     res.suspects = []
     dl._write_audit(tmp_path, res)  # a clean rerun removes the old list
     assert not (tmp_path / "audit.tsv").exists()
+
+def test_acc_list_short_page_raises(monkeypatch):
+    import pytest
+    from Bio import Entrez
+
+    from g2t import download as dl
+
+    def fake(fn, *a, **k):
+        if fn is Entrez.esearch:
+            return {"Count": "3", "WebEnv": "w", "QueryKey": "1"}
+        return "<?xml version=\"1.0\"?><eFetchResult><ERROR>Unable to obtain query #1</ERROR></eFetchResult>"
+
+    monkeypatch.setattr(dl, "_call", fake)
+    monkeypatch.setattr(dl.time, "sleep", lambda s: None)
+    with pytest.raises(RuntimeError, match="incomplete"):
+        dl._acc_list("q", 3, 0, 1)
+
+
+def test_acc_list_full_page_ok(monkeypatch):
+    from Bio import Entrez
+
+    from g2t import download as dl
+
+    def fake(fn, *a, **k):
+        if fn is Entrez.esearch:
+            return {"Count": "2", "WebEnv": "w", "QueryKey": "1"}
+        return "KY753836.1\nMT877120.1\n"
+
+    monkeypatch.setattr(dl, "_call", fake)
+    monkeypatch.setattr(dl.time, "sleep", lambda s: None)
+    assert dl._acc_list("q", 2, 0, 1) == ["KY753836.1", "MT877120.1"]

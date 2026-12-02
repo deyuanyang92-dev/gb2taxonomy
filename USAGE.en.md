@@ -94,8 +94,12 @@ g2t-download -t Priapulidae -o gb_out --gene COI,18S,28S       # selected genes 
 g2t-download -t Priapulidae -o gb_out --gene COI --minlen 500
 g2t-download -t Priapulidae -o gb_out --query 'Russia[Country]'
 g2t-download -t Priapulidae -o gb_out --include-tsa            # markers + TSA contigs (excluded by default with NOT "tsa"[Keyword])
-g2t-download -t Priapulidae -o gb_out --all                    # everything (can be very large)
+g2t-download -t Priapulidae -o gb_out --all                    # everything = NCBI web Send to > File > GenBank (full) (can be very large)
 ```
+
+**Progress and log file (no longer silent).** `g2t download` and `g2t run` print time-stamped steps on the terminal (stderr): taxon, record count, audit, records already stored and to fetch, batch progress and time left. The same lines go to a log file: `<out>/g2t-download.log` for downloads, `<output>/g2t-run.log` for the pipeline. The log starts with the g2t, Python and Biopython versions, the full command and the working directory, and ends with the elapsed time; a later run is appended after a `=====` line. `--quiet` silences only the terminal, the log is still written; `--dry-run` writes no log. After an interrupt (Ctrl-C) g2t says that re-running the same command resumes.
+
+**The default selection is not every record, and g2t says so.** The default (markers) leaves out WGS/TSA contigs, mRNA, RefSeq models and nuclear records > 100 kb. When the taxon has such records, the run prints `NOTE: not every record. NCBI holds X … keeps Y and leaves out Z … add --all`. For the same records as the NCBI Nucleotide web page (Send to > File > GenBank (full)), add `--all` (e.g. `-t Annelida --all` = `txid6340[Organism:exp]`, about 1.52 million records in 2026-12). Above 100,000 records g2t estimates the run time and reminds you to check free disk space (`df -h`); the download can be resumed.
 
 **Completeness audit (every download).** After a taxon download, g2t counts the records of the taxon that the selection leaves out (WGS, mRNA, TSA, RefSeq, nuclear > 100 kb) and searches for records it should have caught: mitochondrial records ≥ 10 kb missing from `--mito`/`--mitogenome`; records whose title says mitochondrial but which lack NCBI's mitochondrion filter (`--mito`); mitogenomes missing from a mitochondrial `--gene` query (`--gene COI` etc.). Suspected misses are printed as a WARNING and listed with their reason in `<tag>/audit.tsv`; check them and add them with `g2t-download -a <tag>/audit.tsv`. Counts go to `manifest.json` (`audit`). About 6–8 extra NCBI searches; `--no-audit` skips them. The audit cannot see records NCBI files under another taxon (NCBI and WoRMS may place a group differently): download such groups by their NCBI name or taxid.
 

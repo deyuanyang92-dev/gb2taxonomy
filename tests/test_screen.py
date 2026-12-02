@@ -117,3 +117,21 @@ def test_ncbi_unverified_records_are_flagged():
     assert [(r["accession"], r["note"]) for r in rows] == [
         ("PX640477.1", "NCBI: unable to verify sequence and/or annotation"),
         ("MW278311.1", "NCBI: unable to verify source organism")]
+
+
+def test_genus_of_trusts_ncbi_genus_and_keeps_names_ending_like_ranks():
+    """F-010: Cypraea, Zea, Sida, Nymphaea end in -ea / -ida but are genera."""
+    for g in ("Cypraea", "Zea", "Sida", "Nymphaea", "Centaurea", "Alcea"):
+        assert sc.genus_of("", g) == g and sc.genus_of(g + " sp.") == g
+    assert sc.genus_of("Opheliidae sp.") == "" and sc.genus_of("Rosales sp.") == ""
+
+
+def test_ncbi_unverified_mtgenome_and_multigene_reach_matrix(tmp_path):
+    a = pd.DataFrame({"ACCESSION": ["MT877120", "AB1"], "LocusID": ["MT877120.1", "AB1.1"],
+                      "gene_type": ["mtgenome", "18s,its1-its2"], "Definition": ["UNVERIFIED: x", "UNVERIFIED: y"]})
+    rows = sc.ncbi_unverified(a, {})
+    assert [r["accession"] for r in rows] == ["MT877120.1", "AB1.1"]
+    m = tmp_path / "m.csv"
+    mat = {"specimen": ["s1", "s2"], "mtgenome": ["MT877120.1", ""], "18s": ["", "AB1.1"]}
+    pd.DataFrame(mat).to_csv(m, index=False)
+    assert sc.mark_matrix(m, pd.DataFrame(rows)) == 2

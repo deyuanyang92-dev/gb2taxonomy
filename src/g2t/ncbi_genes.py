@@ -171,7 +171,10 @@ def dictionary_titles(gene: str) -> list[str]:
     # a synonym whose words all occur in another type's synonym finds that type too: unquoted, the COI
     # synonym "cytochrome c oxidase" matched "cytochrome c oxidase subunit III" (COX3, LC787782; 2026-12-01)
     pair = _RRNA_PAIR.get(t)
-    other = [set(x.strip().lower().split()) for k, v in d.items() if k not in (t, pair) for x in v]
+    # the 18S+28S composite types are no "other gene" for an rRNA type: its words are all rRNA words, so
+    # it would drop "ribosomal rna small subunit" from 12S (A-003); the compartment filter keeps 12S/18S apart
+    skip = (t, pair, "18-28s") if t in _RRNA_PAIR else (t, pair)
+    other = [set(x.strip().lower().split()) for k, v in d.items() if k not in skip for x in v]
     kept = [s for s in kept if not any(set(s.split()) - _STOPWORDS <= o for o in other)]
     have = " ".join(GENES[g]).lower()
     out = []
@@ -182,6 +185,8 @@ def dictionary_titles(gene: str) -> list[str]:
         # otherwise finds nothing, with only a warning (QuotedPhraseNotFound). "ATP synthase Fo subunit 6"
         # [Title] found 0 Hesionidae records, its words 82 (2026-12-01)
         words = [w for w in s.split() if w not in _STOPWORDS]
+        if not words:
+            continue  # nothing left to search
         q = " AND ".join(f"{w}[Title]" for w in words)
         q = f"({q})" if len(words) > 1 else q
         if t in ("12s", "16s") and ("subunit" in s or "ssu" in s or "lsu" in s):  # 12S or 18S: by compartment

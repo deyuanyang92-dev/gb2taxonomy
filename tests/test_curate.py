@@ -238,3 +238,22 @@ def test_voucher_columns_are_never_gene_columns():
 
     m = pd.DataFrame({"voucher_standardized": ["USNM123456"], "coi": ["ON792938.1"]})
     assert matrix_gene_columns(m) == ["coi"]
+
+
+def test_semicolon_joined_accessions_still_make_a_gene_column():
+    """F-023: organize joins several accessions of one specimen with ';'."""
+    from g2t.curate import matrix_gene_columns
+
+    m = pd.DataFrame({"coi": ["KT726960.1;NC_030001.1", "ON792938.1", ""]})
+    assert matrix_gene_columns(m) == ["coi"]
+    assert matrix_gene_columns(pd.DataFrame({"coi": ["KT726960.1;not an accession"]})) == []
+
+
+def test_read_table_keeps_literal_na_text(tmp_path):
+    from g2t.utils import read_table
+
+    p = tmp_path / "t.csv"
+    p.write_text("ACCESSION,voucher,note\nA1,NA,\nA2,None,x\n")
+    df = read_table(str(p))
+    assert df["voucher"].tolist() == ["NA", "None"]
+    assert df["note"].isna().tolist() == [True, False]

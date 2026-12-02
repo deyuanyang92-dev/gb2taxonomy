@@ -211,9 +211,45 @@ def _run_pipeline(argv, prog="g2t run"):
     )
     args = ap.parse_args(argv)
 
+    from pathlib import Path
+
+    from g2t import runlog
     from g2t._pipeline import run
 
-    result = run(
+    # every g2t.* logger (the steps and the orchestrator) goes to the console and to OUTPUT/g2t-run.log
+    rl = runlog.start("g2t", "g2t run", Path(args.output).expanduser() / "g2t-run.log", quiet=args.quiet)
+    rl.logger.info("input: %s", ", ".join(args.input))
+    rl.logger.info("output: %s", args.output)
+    try:
+        result = _run_pipeline_steps(run, args)
+    except KeyboardInterrupt:
+        rl.logger.error("interrupted; with --resume, finished steps are not run again")
+        rl.close("stopped")
+        raise SystemExit(130) from None
+    except Exception as e:
+        rl.logger.exception("failed: %s: %s", type(e).__name__, e)
+        rl.close("failed")
+        raise
+
+    if not result.success:
+        for line in result.log:
+            print(line, file=sys.stderr)
+            rl.to_file("ERROR: " + line)
+        rl.close("failed")
+        raise SystemExit(1)
+
+    done = ["", "All steps complete!", f"  Output: {result.output_dir}", f"  Steps:  {result.steps_completed}",
+            f"  Time:   {result.elapsed:.1f}s"]
+    for line in done:
+        if not args.quiet:
+            print(line)
+        rl.to_file(line)
+    rl.close("finished")
+    return 0
+
+
+def _run_pipeline_steps(run, args):
+    return run(
         input_files=args.input,
         output_dir=args.output,
         stream=args.stream,
@@ -232,19 +268,6 @@ def _run_pipeline(argv, prog="g2t run"):
         normalize_columns=args.normalize_columns,
         organize_extra=_organize_extra(args.drop_empty_gene_columns, args.split_by, args.refseq),
     )
-
-    if not result.success:
-        for line in result.log:
-            print(line, file=sys.stderr)
-        raise SystemExit(1)
-
-    if not args.quiet:
-        print("\nAll steps complete!")
-        print(f"  Output: {result.output_dir}")
-        print(f"  Steps:  {result.steps_completed}")
-        print(f"  Time:   {result.elapsed:.1f}s")
-
-    return 0
 
 
 def main_download(argv=None):

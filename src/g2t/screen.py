@@ -138,9 +138,13 @@ def profile(seqs: list[str]) -> np.ndarray:
 
 def genus_of(organism: str, genus: str = "") -> str:
     """The genus, or '' when unresolved ("Opheliidae sp.", "uncultured ...", empty)."""
-    g = (genus or "").strip() or (organism or "").split(" ")[0]
-    if not g or not g[0].isupper() or g.lower() in ("uncultured", "unidentified", "environmental") \
-            or re.search(r"(idae|inae|ini|ales|aceae|formes|ida|ea)$", g):
+    given = (genus or "").strip()
+    g = given or (organism or "").split(" ")[0]
+    if not g or not g[0].isupper() or g.lower() in ("uncultured", "unidentified", "environmental"):
+        return ""
+    # a genus from NCBI taxonomy is trusted (Cypraea, Zea, Sida, Nymphaea end like higher ranks);
+    # only the first word of a free-text organism can be a family or order name
+    if not given and re.search(r"(idae|inae|ales|aceae|formes)$", g):
         return ""
     return g
 
@@ -317,11 +321,12 @@ def ncbi_unverified(a: pd.DataFrame, seqs: dict[str, tuple[str, str]]) -> list[d
     among them 4 COI that are also > 15% from a namesake)."""
     rows = []
     comment = a["Comment"] if "Comment" in a else pd.Series([""] * len(a), index=a.index)
-    for acc, gene, title, com in zip(a["ACCESSION"], a["gene_type"], a.get("Definition", ""), comment):
+    locus = a["LocusID"] if "LocusID" in a else a["ACCESSION"]  # versioned id: mtgenome/multi-gene are not in seqs
+    for acc, lid, gene, title, com in zip(a["ACCESSION"], locus, a["gene_type"], a.get("Definition", ""), comment):
         m = re.search(r"unable to verify ([^.]*?) provided by the submitter", str(com))
         if m or str(title).startswith("UNVERIFIED"):
             what = m.group(1) if m else "the record"
-            rows.append({"gene": gene, "accession": seqs.get(acc, (acc, ""))[0], "organism": "",
+            rows.append({"gene": gene, "accession": seqs.get(acc, (lid or acc, ""))[0], "organism": "",
                          "genus": "", "flag": "ncbi_unverified", "note": f"NCBI: unable to verify {what}",
                          "nearest": "", "nearest_organism": "", "nearest_genus": "", "distance": None,
                          "own_genus_distance": None})
@@ -334,12 +339,14 @@ def mark_matrix(matrix_csv: str | Path, flags: pd.DataFrame) -> int:
     text: dict[str, str] = {}
     for r in flags.itertuples():
         t = f"{r.accession} {r.gene}: {r.flag} ({r.note})"
-        text[r.accession] = f"{text[r.accession]}; {t}" if r.accession in text else t
-    genes = [c for c in m.columns if c in set(flags["gene"]) | {"mtgenome"}] if len(flags) else []
+        for key in {r.accession, r.accession.split(".")[0]}:  # matrix may hold either spelling
+            text[key] = f"{text[key]}; {t}" if key in text else t
+    flagged = {g for gs in flags["gene"] for g in str(gs).split(",")} | {"mtgenome"}
+    genes = [c for c in m.columns if c in flagged] if len(flags) else []
 
     def row_flags(r: pd.Series) -> str:
         accs = [x.strip() for c in genes for x in re.split(r"[;,|]", str(r[c])) if x.strip()]
-        return " | ".join(text[x] for x in accs if x in text)
+        return " | ".join(dict.fromkeys(text[x] for x in accs if x in text))
 
     m["screen_flags"] = m.apply(row_flags, axis=1) if len(m) else []
     m.to_csv(matrix_csv, index=False)
@@ -406,7 +413,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _verdict(a, kmer: pd.DataFrame, do_blast: bool) -> None:
     """Merge k-mer, tree, BLAST and translation evidence into organized_genes/verdict.csv."""
-    from g2t import blastcheck, phylo, translate_check, verdict
+    from g2t import blastcheck, phylo, translate_check, verdict, verify
 
     d = Path(a.g2t) / "organized_genes"
     tree = None
@@ -432,16 +439,22 @@ def _verdict(a, kmer: pd.DataFrame, do_blast: bool) -> None:
             raise SystemExit(f"{a.blastn} not found on PATH")
         blast = blastcheck.run_blastcheck(a.input, a.g2t, a.blast_db, threads=a.threads, blastn=a.blastn)
         blast.to_csv(d / "blastcheck.csv", index=False)
+    tab = phylo._table(a.g2t)
+    det = {str(r["ACCESSION"]): r for _, r in tab.iterrows()}
+    own = verify.read_codes(a.input, explicit_only=True)  # the record's own /transl_table= wins
+    own.update({k.split(".")[0]: v for k, v in list(own.items())})
     rows = []
-    for g, entries in phylo.marker_sets(list(a.input), a.g2t, True, "").items():
+    # translation needs no reference tree: check every protein-coding gene present, not only phylo.MARKERS
+    tgenes = set(phylo.MARKERS) | translate_check.PROTEIN_CODING
+    for g, entries in phylo.marker_sets(list(a.input), a.g2t, True, "", genes=tgenes).items():
         for acc, (seq, _tip) in entries.items():
-            r = translate_check.check_translation(seq, g)
+            code = own.get(acc) or own.get(acc.split(".")[0]) or translate_check.table_for_taxonomy(
+                str(det.get(acc.split(".")[0], {}).get("Taxonomy", "")))
+            r = translate_check.check_translation(seq, g, code)
             if r.flag == "numt_suspect":
                 rows.append({"accession": acc, "gene": g, "flag": r.flag, "note": r.note})
     trans = pd.DataFrame(rows, columns=["accession", "gene", "flag", "note"])
     trans.to_csv(d / "translation_flags.csv", index=False)
-    tab = phylo._table(a.g2t)
-    det = {str(r["ACCESSION"]): r for _, r in tab.iterrows()}
     inv = [{"accession": acc, "gene": g, "organism": _tip.organism,
             "family": str(det.get(acc.split(".")[0], {}).get("Family", "")),
             "taxonomy": str(det.get(acc.split(".")[0], {}).get("Taxonomy", ""))}

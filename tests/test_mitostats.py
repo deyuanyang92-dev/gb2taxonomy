@@ -340,3 +340,13 @@ def test_group_no_info_vs_not_stated():
     assert ms.assembler_group([], [], False, no_info=True) == "No assembly info in record"
     assert ms.assembler_group([], ["x tool"], False, no_info=True) == "Other"
     assert ms.assembler_group(["Oatk"], [], False, no_info=True) == "Oatk"
+
+
+def test_gb_files_accepts_gbf_and_any_case(tmp_path):
+    """F-025: same file-name rule as g2t-extract (.gbf, upper case, .gz)."""
+    from g2t.mitostats import _gb_files
+
+    names = ["a.gbf", "B.GB", "c.gbk.gz", "d.GenBank", "e.txt", "f.fasta"]
+    for n in names:
+        (tmp_path / n).write_text("x")
+    assert sorted(f.name for f in _gb_files([tmp_path])) == ["B.GB", "a.gbf", "c.gbk.gz", "d.GenBank"]

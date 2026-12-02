@@ -143,6 +143,10 @@ def _read_fasta(path: Path) -> dict[str, str]:
     return {k: "".join(v) for k, v in out.items()}
 
 
+class NoAlignedColumns(ValueError):
+    """Every alignment column is gap-rich: the sequences share no alignable region (non-homologous data)."""
+
+
 def build_tree(seqs: dict[str, str], tools: Tools, work: Path, threads: int = 0,
                max_gap: float = 0.9) -> tuple[str, dict[str, float]]:
     """Align, drop columns with >= ``max_gap`` gaps, infer a tree. Returns (newick, coverage per name)."""
@@ -160,6 +164,8 @@ def build_tree(seqs: dict[str, str], tools: Tools, work: Path, threads: int = 0,
     a = _read_fasta(aln)
     m = np.array([list(a[t]) for t in names])
     keep = (m == "-").mean(axis=0) < max_gap
+    if not keep.any():
+        raise NoAlignedColumns(f"all {len(keep)} alignment columns have >= {max_gap:.0%} gaps")
     m = m[:, keep]
     trim.write_text("".join(f">{t}\n{''.join(row)}\n" for t, row in zip(names, m)))
     # coverage of the core region (columns where most sequences have data): a fragment of the common
@@ -344,8 +350,10 @@ def study_family(g2t_dir: str | Path) -> str:
 
 
 def marker_sets(inputs: Iterable[str], g2t_dir: str | Path, study: bool,
-                family: str = "") -> dict[str, dict[str, tuple[str, Tip]]]:
-    """{gene: {accession.version: (sequence, Tip)}} from a g2t run (single-gene records + mitogenome genes)."""
+                family: str = "", genes: Iterable[str] | None = None) -> dict[str, dict[str, tuple[str, Tip]]]:
+    """{gene: {accession.version: (sequence, Tip)}} from a g2t run (single-gene records + mitogenome genes).
+    genes: which genes to take (default MARKERS, the tree/BLAST set)."""
+    want = set(MARKERS if genes is None else genes)
     from g2t.verify import read_sequences
 
     inputs = list(inputs)
@@ -360,12 +368,12 @@ def marker_sets(inputs: Iterable[str], g2t_dir: str | Path, study: bool,
 
     rows = {r["ACCESSION"]: r for _, r in a.iterrows()}
     for acc, gene in zip(a["ACCESSION"], a["gene_type"]):
-        if gene in MARKERS and acc in seqs:
+        if gene in want and acc in seqs:
             out.setdefault(gene, {})[seqs[acc][0]] = (seqs[acc][1], tip(rows[acc], seqs[acc][0]))
     mt = set(a.loc[a["gene_type"] == "mtgenome", "ACCESSION"])
     for acc, genes in (sc.mitogenome_genes(inputs, mt) if mt else {}).items():
         for gene, s in genes.items():
-            if gene in MARKERS:
+            if gene in want:
                 out.setdefault(gene, {})[acc] = (s, tip(rows[acc.split(".")[0]], acc))
     return out
 
@@ -504,22 +512,38 @@ def distance_check(rows: list[dict], study: dict[str, tuple[str, Tip]],
     any cirratulid; Ophelina acuminata HQ025072 28S sat in Ophelia (0.98) but is identical to another
     O. acuminata in a region too conserved to tell the genera apart."""
     kept = []
+    flagged = {r["accession"] for r in rows}
     for r in rows:
         acc = r["accession"]
         q = sc.kmers(entries[acc][0], 11)
         genus = entries[acc][1].genus
         group_d = min((sc.pdist(q, sc.kmers(entries[o][0], 11), 11) for o in r["others"]), default=1.0)
+        # congeners flagged by the same tree cannot veto each other (two contaminants of one genus), F-011
         own = [sc.pdist(q, sc.kmers(s, 11), 11) for a, (s, t) in study.items()
-               if a != acc and genus and t.genus == genus]
+               if a != acc and a not in flagged and genus and t.genus == genus]
         own_d = min(own, default=None)
         r["group_distance"] = round(group_d, 4)
         r["own_genus_distance"] = None if own_d is None else round(own_d, 4)
-        if own_d is None or group_d < own_d:
+        # no shared 11-mer with the group or the congener (distance 1.0 both): nothing contradicts the tree
+        if own_d is None or group_d < own_d or (group_d >= 1.0 and own_d >= 1.0):
             kept.append(r)
         else:
             logger.info("%s: tree places it in %s, but it is closer to its own genus (%.1f%% vs %.1f%%): "
                         "not flagged", acc, r["note"].split(" (")[0], 100 * own_d, 100 * group_d)
     return kept
+
+
+def final_judged(judged_g: dict[tuple[str, str], str], kept: set[tuple[str, str]]) -> dict[str, str]:
+    """Per accession over all its trees: flagged > ok > not judged. A flag dropped later (synonym genera that
+    mix are not errors) counts as placed (ok), so it cannot make another marker of the specimen look misplaced."""
+    rank = {"not judged": 0, "ok": 1, "flagged": 2}
+    out: dict[str, str] = {}
+    for (acc, gene), st in judged_g.items():
+        if st == "flagged" and (acc, gene) not in kept:
+            st = "ok"
+        if rank[st] >= rank.get(out.get(acc, "not judged"), 0):
+            out[acc] = st
+    return out
 
 
 def specimen_check(flags: pd.DataFrame, judged: dict[str, str], matrix: Path) -> pd.DataFrame:
@@ -585,7 +609,8 @@ def phylo_screen(inputs: list[str], g2t_dir: str | Path, background: list[tuple[
         flagged_before = set(pd.read_csv(prev)["accession"].astype(str))
     out = Path(out_dir) if out_dir else Path(g2t_dir) / "organized_genes" / "phylo"
     out.mkdir(parents=True, exist_ok=True)
-    rows, notes, judged = [], [], {}
+    rows, notes = [], []
+    judged_g: dict[tuple[str, str], str] = {}  # (accession, gene) -> state: one mitogenome sits in several trees
     for gene in markers:
         if gene not in study or gene not in bg or len(study[gene]) < 3:
             continue
@@ -594,7 +619,11 @@ def phylo_screen(inputs: list[str], g2t_dir: str | Path, background: list[tuple[
         entries = {**ing, **bgs}
         seqs, _ = orient({k: v[0] for k, v in entries.items()})
         with tempfile.TemporaryDirectory(dir=out) as w:
-            nwk, cover = build_tree(seqs, tools, Path(w), threads)
+            try:
+                nwk, cover = build_tree(seqs, tools, Path(w), threads)
+            except NoAlignedColumns as e:
+                logger.warning("%s: no tree (%s): sequences are not alignable, marker skipped", gene, e)
+                continue
         (out / f"{gene}.tre").write_text(nwk)
         names, parts = splits(nwk)
         tips = [entries[nm][1] for nm in names]
@@ -616,7 +645,8 @@ def phylo_screen(inputs: list[str], g2t_dir: str | Path, background: list[tuple[
         placed = resolved_tips(tips, parts, cover, support, min_cover)
         for t in tips:
             if t.study:
-                judged[t.name] = "flagged" if t.name in flagged else "ok" if t.name in placed else "not judged"
+                judged_g[(t.name, gene)] = ("flagged" if t.name in flagged else "ok" if t.name in placed
+                                            else "not judged")
         for x in r:
             x["gene"] = gene
         for x in nt:
@@ -626,6 +656,7 @@ def phylo_screen(inputs: list[str], g2t_dir: str | Path, background: list[tuple[
         logger.info("%s: %d %s + %d background sequences; %d flagged, %d taxon notes", gene, len(ing), family,
                     len(bgs), len(r), len(nt))
     rows, notes = intermixed_genera(rows, notes)
+    judged = final_judged(judged_g, {(x["accession"], x["gene"]) for x in rows})
     cols = ["gene", "accession", "organism", "flag", "note", "support", "group_distance", "own_genus_distance",
             "neighbours"]
     flags = specimen_check(pd.DataFrame(rows, columns=cols), judged,

@@ -2,6 +2,26 @@
 
 ## 未发布
 
+### 第二轮 Gemini 审查后的修复（2026-12-02，逐条对照事实）
+- 翻译密码表：扁形动物门、棘皮动物门改用表 9（NCBI Taxonomy 查证：Platyhelminthes、Trematoda、Cestoda、Rhabditophora、Monogenea、Echinodermata 的线粒体密码均为 9；此前整门用表 14 会漏检 TAA 内部终止子）。G2-001
+- `--no-verify` 重跑时，把上一次 verify 改写的表恢复为 `*.annotation.csv`。G2-002
+- 蛋白检查六框翻译：非 IUPAC 字符改为 N，不再抛 TranslationError。G2-005
+- dict_suggestions：短语含逗号或冒号时不列为 add（.txt 按逗号拆分会产生过宽同义词）。G2-007
+- 登录号分页：每页条数不足时重取 3 次并告警。G2-009
+- 运行日志与 provenance 隐去 `-k`/`--api-key` 的值。G2-010
+- `dictionary_titles` 对只剩停用词的同义词跳过。G2-003（部分）
+- 翻译检查（`g2t-screen` 的 translation_flags）：密码表先取记录自己的 `/transl_table=`，没有再按分类群选；检查对象从 8 个树/BLAST 标记基因扩到所有蛋白编码基因（cox2、cox3、nd1–nd6、atp6/8 等；翻译检查不需要参考序列）。`phylo.marker_sets` 新增 `genes` 参数，默认仍是 `MARKERS`。A-008、A-006。测试 `test_read_codes_explicit_only_keeps_records_with_own_transl_table`、`test_marker_sets_genes_option_reaches_beyond_default_markers`。
+- `ncbi_unverified`：mtgenome 和多基因记录改填带版本号的 LocusID；`mark_matrix` 拆开 `18s,its1-its2` 这类基因名，登录号带不带版本号都能匹配，矩阵的 screen_flags 不再漏。A-007，测试 `test_ncbi_unverified_mtgenome_and_multigene_reach_matrix`。
+- 树检查：所有比对列都是高空位列时 `build_tree` 抛 `NoAlignedColumns`，`phylo_screen` 告警并跳过该标记，不再让 FastTree 崩溃；同一登录号在多棵树里的判定按 flagged > ok 合并，已被同义属规则撤销的 flag 按 ok 计，不再让同标本别的标记显示为 "specimen misidentified?"。A-010，测试 `test_build_tree_all_gap_columns_raises_clearly`、`test_final_judged_flag_beats_ok_and_dropped_flag_is_ok`。
+
+- **修复 F-024、F-026；F-001、F-003 评估后暂不改。** F-024：`--resume` 的参数比对（含 `skip_verify`）提前到 Step 3 之前，`--no-verify` 切换为开启后重跑会重做 Step 3/3b/4（测试 `test_resume_after_switching_verify_on_reruns_voucher`）。F-026：`read_table` 只把空单元格当缺失，字面 "NA"/"None"/"null" 保留为文本（测试 `test_read_table_keeps_literal_na_text`）。F-001（Round 2 环状→mtgenome）、F-003（全局长度过滤）在 5 个基准科上 0 条受影响（环状 <3000 bp、>50 kb 的记录均为 0）；环节动物全集 1244 条（823 条环状）中环状 <3000 bp、>50 kb 也是 0 条，仅 1 条被全局长度上限滤掉：OZ588481（51868 bp，Scalibregma inflatum 的 "genome assembly, organelle: mitochondrion"，约为正常环节动物线粒体基因组的 3 倍，疑似含串联重复的 contig；record_status.csv 里状态 filtered 并写明原因，不是静默丢失）。属潜在问题，未改。新增 `scripts/make_review_bundle.py`（生成带行号的分文件审查包，未归入任何分组的源文件会报错）。
+
+- **去污评估（Gemini 审查 F-011/F-012/F-006/F-018），在 `recall/` 五个科上对比前后。** 采纳：F-011（`phylo.distance_check`：同树同被标记的同属序列不再互相否决；与类群和同属都无共有 11-mer 时不否决）、F-018（树和 BLAST 两个独立证据家族都指向异科时，k-mer 的 same_species_far 不再把 likely_contaminant 降成 likely_misidentified）。不采纳：F-012（把同种中位距离 >15% 也标 same_species_far，Glyceridae 标志 37→66、Sigalionidae 8→16、Opheliidae 27→32，多为隐存种复合体的真实分歧，误报太多，需要按簇大小另想规则）；F-006（多基因 gene_type 记录仅占 92/3771，其中 18s,its1-its2 / 28s,its1-its2 等 rRNA 操纵子片段，与单基因集合不可比，需按 verify 切出的区域分别筛查，暂不动）。
+
+- **修复代码审查（Gemini）8 项小问题，每项加回归测试。** F-007：`g2t-verify` 写回时，Round 1 未匹配、Round 2 已匹配的记录不再在 `assigned_genes_types_all.csv` 里出现两行。F-022：`--since` 重新下载了「版本号不变、注释更新」的记录后，`batch_*.gb` 现在会重写（之前仍是旧文本）。F-030：stale 列表推导里的 `set()` 提到循环外。F-010：`screen.genus_of` 信任 NCBI 给的属名，不再把 Cypraea、Zea、Sida、Nymphaea 等以 -ea/-ida/-ini 结尾的属判成空（只对从 organism 首词回退的情况过滤 idae/inae/ales/aceae/formes）。F-019：`g2t-screen` 的 CHECK 理由不再硬编码 Metazoa，改用本次记录最多的界（植物、真菌数据集不再每条都 CHECK）。F-009：翻译检查认 `cox2`/`cox3`，并按谱系选密码表（脊椎动物 2、扁形动物 14、植物 1，其余 5）。F-023：`g2t-curate` 识别基因列时接受 `;` 连接的多个登录号。F-025：`_gb_files` 与 `g2t-extract` 同一规则（含 `.gbf`、不分大小写）。测试 959 通过，ruff、mypy 通过。
+
+- **`g2t download` / `g2t run` 不再静默：带时间戳的分步输出 + 日志文件。** 终端（stderr）逐步显示解析类群、记录数、审计、已存/待取、批次进度与剩余时间；同样内容写入 `<out>/g2t-download.log`、`<output>/g2t-run.log`（开头记版本、命令、工作目录，结尾记用时；重跑追加，`=====` 分隔）。`--quiet` 只关终端输出；`--dry-run` 不写日志；Ctrl-C 时提示重跑即续传。之前 `g2t run` 没配置 logging，各步骤的 INFO 信息全部丢失。默认选择漏掉记录时提醒 `NOTE: not every record … add --all`；`--all` 说明等同 NCBI 网页 Send to > File > GenBank (full)，超过 10 万条时估算耗时并提醒查磁盘。新模块 `g2t/runlog.py`，测试 `tests/test_runlog.py` 及 `tests/test_download_store.py` 新增 3 项。
+
 - 文档：USAGE 中英文新增「更新安装 / Updating」一节（`git pull` 后重跑 `pip install -e ".[report]"`，用 `g2t --version` 确认），README 安装一节补一句更新方法。
 
 - **命令入口统一为 `g2t <命令>`，帮助和安装说明重写。** 之前 `g2t --help` 只显示流水线选项，看不到 `g2t-download` 等其他 15 个命令。现在 `g2t` 或 `g2t --help` 按用途分组列出全部命令并给出快速上手示例；`g2t download …`、`g2t run …`、`g2t verify …` 等分别等同于 `g2t-download …` 等（旧命令名照常可用，`g2t -i … -o …` 仍跑流水线）；`g2t help <命令>` 显示该命令的选项；命令名拼错时报 `unknown command` 并列出命令。全部 16 个命令的长选项统一为连字符写法（如 `g2t run --skip-extract`、`g2t extract --max-tasks`、`g2t classify --path-dict`、`g2t organize --gene-order`），帮助只显示连字符写法；旧的下划线写法（`--max_tasks`、`--max_tasks=4`）仍接受，命令行上先改写成连字符再解析，旧脚本不用改。实现在新模块 `g2t/_argparse.py`（所有命令共用的 `ArgumentParser`），测试 `tests/test_option_spelling.py` 检查每个命令的 `--help` 不含下划线选项、两种写法解析结果相同。去掉每个命令启动时的 `Optional dependencies not installed: ete3` 警告（ete3 不是必需的，且在 Python 3.13 上已装也无法导入）；缺必需依赖时只给一条可复制的安装命令，并补查 openpyxl。USAGE 中英文安装一节改为一条命令。`docs/CLI_REFERENCE.md` 现包含全部 16 个命令。测试 `tests/test_cli_commands.py`。

@@ -115,3 +115,39 @@ def test_gzipped_input_gives_the_same_matrix(result, tmp_path):
     plain = pd.read_csv(result[1] / name, dtype=str)
     zipped = pd.read_csv(tmp_path / "out" / name, dtype=str)
     pd.testing.assert_frame_equal(plain, zipped)
+
+
+def test_resume_after_switching_verify_on_reruns_voucher(tmp_path):
+    """F-024: step 2b rewrites the assigned table, so a resumed run must not reuse the old voucher table."""
+    mp = pytest.MonkeyPatch()
+    mp.setattr(_tax, "_taxonomy", ex.TaxonomyService())
+    mp.setitem(sys.modules, "ete3", None)
+    mp.setattr(Entrez, "efetch", _blocked)
+    mp.setattr(Entrez, "sleep_between_tries", 0)
+    try:
+        run(input_files=[str(EXAMPLE)], output_dir=str(tmp_path), quiet=True, skip_verify=True)
+        again = run(input_files=[str(EXAMPLE)], output_dir=str(tmp_path), quiet=True, resume=True)
+        same = run(input_files=[str(EXAMPLE)], output_dir=str(tmp_path), quiet=True, resume=True)
+    finally:
+        mp.undo()
+    log = "\n".join(again.log)
+    assert "re-running steps 3, 3b and 4" in log
+    assert "Step 3 skipped" not in log
+    assert "Step 3 skipped (resume)" in "\n".join(same.log)
+
+
+def test_resume_after_switching_screen_reruns_voucher(tmp_path):
+    """A-009: --no-screen is part of the resume signature, and the signature is written after step 4."""
+    mp = pytest.MonkeyPatch()
+    mp.setattr(_tax, "_taxonomy", ex.TaxonomyService())
+    mp.setitem(sys.modules, "ete3", None)
+    mp.setattr(Entrez, "efetch", _blocked)
+    mp.setattr(Entrez, "sleep_between_tries", 0)
+    try:
+        run(input_files=[str(EXAMPLE)], output_dir=str(tmp_path), quiet=True, skip_screen=True)
+        same = run(input_files=[str(EXAMPLE)], output_dir=str(tmp_path), quiet=True, skip_screen=True, resume=True)
+        switched = run(input_files=[str(EXAMPLE)], output_dir=str(tmp_path), quiet=True, resume=True)
+    finally:
+        mp.undo()
+    assert "Step 3 skipped (resume)" in "\n".join(same.log)
+    assert "re-running steps 3, 3b and 4" in "\n".join(switched.log)

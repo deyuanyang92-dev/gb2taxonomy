@@ -32,3 +32,15 @@ def test_mito_terms_cover_dtol_assemblies():
     # OZ221966 "chromosome: mitochondrial_genome" has no mitochondrion filter
     assert "mitochondrial_genome[Title]" in MITO_ANY
     assert "mitochondrial_genome[Title]" in ORGANELLE
+
+
+def test_rrna_synonyms_not_dropped_by_composite_18_28s():
+    """A-003: "ribosomal rna small subunit" (12S) is a word subset of an 18S+28S composite title, but that is no
+    other gene for 12S/16S/18S/28S: the clause stays, compartment-limited."""
+    from g2t.ncbi_genes import dictionary_titles
+
+    assert any("ribosomal[Title] AND rna[Title] AND small[Title] AND subunit[Title]" in c.replace("(", "")
+               or ("small[Title]" in c and "subunit[Title]" in c and "mitochondrion[filter]" in c)
+               for c in dictionary_titles("12S"))
+    assert any("large[Title]" in c and "subunit[Title]" in c and "mitochondrion[filter]" in c
+               for c in dictionary_titles("16S"))
