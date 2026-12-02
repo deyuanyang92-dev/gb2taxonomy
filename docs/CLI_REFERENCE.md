@@ -54,7 +54,7 @@ usage: g2t-download [-h] (-t NAME|TAXID | -a FILE) [-o DIR] [-e ADDR] [-k KEY]
                     [--no-refseq] [--include-refseq] [--include-large]
                     [--header-only] [--summary-only] [--tag NAME]
                     [--since auto|DATE] [--store FILE | --no-store] [-n]
-                    [--report] [--no-audit] [-b N] [-w N] [-q]
+                    [--report] [--no-audit] [-b N] [-w N] [-q] [-v]
 
 Download GenBank records of a taxon from NCBI.
 
@@ -157,6 +157,8 @@ options:
   --resume              Skip steps whose output already exists
   --quiet               No progress messages or final summary (errors are
                         still printed)
+  -v, --verbose         Also print and log DEBUG lines (per-step inputs,
+                        hashes, why a step was or was not reused)
   --skip-extract        Skip step 1 (use its output in -o)
   --skip-classify       Skip step 2 (use its output in -o)
   --no-verify           Keep the annotation's rRNA gene types (default: check
