@@ -64,7 +64,7 @@ def test_load_path_dict_does_not_modify_base(tmp_path):
         ("missing.txt", None, FileNotFoundError),
         ("empty.txt", "no colon here\n", ValueError),
         ("bad.csv", "a,b\n1,2\n", ValueError),
-        ("dict.yaml", "coi: [x]\n", ValueError),
+        ("dict.yaml", "- coi\n- x\n", ValueError),
         ("nodict.py", "x = 1\n", ValueError),
     ],
 )

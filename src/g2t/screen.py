@@ -254,7 +254,7 @@ def mitogenome_genes(paths: Iterable[str], keep: set[str]) -> dict[str, dict[str
     # 12S / 16S by profile HMM where the annotation has none or unnamed rRNA features (OZ260669 has no
     # features at all): the same models as g2t-verify; skipped without pyhmmer / models
     if raw:
-        with contextlib.suppress(Exception, SystemExit):
+        try:
             from g2t import verify as vf
 
             models = [m for m in vf.tile_models(vf.load_models(vf.default_models())) if m.region in ("12s", "16s")]
@@ -268,6 +268,8 @@ def mitogenome_genes(paths: Iterable[str], keep: set[str]) -> dict[str, dict[str
                         if r.strand == "-":
                             seg = seg.translate(str.maketrans("ACGT", "TGCA"))[::-1]
                         out.setdefault(acc, {})[g] = seg
+        except (Exception, SystemExit) as e:  # noqa: BLE001 - optional HMM rescue; never stop the screen
+            logger.info("12S/16S HMM rescue skipped (%s: %s)", type(e).__name__, e)
     return out
 
 

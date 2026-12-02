@@ -2,6 +2,14 @@
 
 ## 未发布
 
+### P0 加固（agy 独立审查，2026-12-02）
+- `g2t run` / `g2t download` 新增 `-v/--verbose`（DEBUG 行进终端和日志）。
+- `g2t_run.json` 运行开始即写（`status`: running → success / failed / interrupted，含 `error`、`finished`），崩溃和 Ctrl-C 后仍有记录。
+- 步级清单 `.g2t_steps.json`：`--resume` 只跳过输出 SHA-256 和输入指纹都未变的步骤；输出被改、输入变、旧目录无清单则重跑并写明原因。步 2 与步 4 在 2b / 5 改写表之后重新登记。模块 `g2t/manifest.py`。
+- `--path-dict` 接受 `.yaml` / `.json`（只读数据）；`.py` 仍可用但警告会被当作代码执行。
+- pyproject 声明 numpy（phylo、screen 直接 import）。screen.py 的 12S/16S HMM 补救失败时写日志，不再静默吞掉。
+- 测试 `tests/test_p0_hardening.py`；`test_gene_dictionary.py` 的坏 yaml 用例改为列表形式。
+
 ### 只读审查后的修复（2026-12-02）
 - classify 重跑时一并删除 `*.annotation.csv`（verify 快照）。此前同目录改词典或输入后重跑，`restore_annotation` 会把旧快照盖回新表，矩阵仍用旧基因类型。测试 `tests/test_stale_annotation.py`。
 - g2t-curate 自动识别 `Ref1Title` / `Ref1Authors` / `Ref1Journal` 列：g2t-cite 的输出不再被当成 `user:Ref1*` 新列。测试 `test_cite_output_columns_map_to_curate_fields`。

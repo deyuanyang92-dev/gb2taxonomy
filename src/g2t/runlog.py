@@ -103,19 +103,20 @@ def header_lines(prog: str) -> list[str]:
 
 
 def start(logger_name: str, prog: str, log_file: str | Path | None, quiet: bool = False,
-          console: bool = True) -> RunLog:
+          console: bool = True, verbose: bool = False) -> RunLog:
     """Attach a console handler (stderr; warnings only with ``quiet``) and, with ``log_file``, a file
     handler (appended) to ``logger_name``, and write the run header. The logger does not propagate while
     the run lasts, so a root handler set up elsewhere does not print every line twice."""
     lg = logging.getLogger(logger_name)
     old = (lg.level, lg.propagate)
-    lg.setLevel(logging.INFO)
+    level = logging.DEBUG if verbose else logging.INFO  # --verbose: DEBUG lines on the console and in the file
+    lg.setLevel(level)
     lg.propagate = False
     fmt = logging.Formatter(FORMAT, DATEFMT)
     handlers: list[logging.Handler] = []
     if console:
         ch = logging.StreamHandler(sys.stderr)
-        ch.setLevel(logging.WARNING if quiet else logging.INFO)
+        ch.setLevel(logging.WARNING if quiet else level)
         ch.setFormatter(fmt)
         handlers.append(ch)
     path = None
@@ -124,7 +125,7 @@ def start(logger_name: str, prog: str, log_file: str | Path | None, quiet: bool 
         path.parent.mkdir(parents=True, exist_ok=True)
         new = not path.exists() or path.stat().st_size == 0
         fh = logging.FileHandler(path, mode="a", encoding="utf-8")
-        fh.setLevel(logging.INFO)
+        fh.setLevel(level)
         fh.setFormatter(fmt)
         if not new and fh.stream is not None:
             fh.stream.write("\n" + "=" * 100 + "\n")

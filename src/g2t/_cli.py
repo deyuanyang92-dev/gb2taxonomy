@@ -163,6 +163,10 @@ def _run_pipeline(argv, prog="g2t run"):
     ap.add_argument(
         "--quiet", action="store_true", help="No progress messages or final summary (errors are still printed)"
     )
+    ap.add_argument(
+        "-v", "--verbose", action="store_true",
+        help="Also print and log DEBUG lines (per-step inputs, hashes, why a step was or was not reused)",
+    )
     ap.add_argument("--skip-extract", action="store_true", help="Skip step 1 (use its output in -o)")
     ap.add_argument("--skip-classify", action="store_true", help="Skip step 2 (use its output in -o)")
     ap.add_argument(
@@ -217,7 +221,8 @@ def _run_pipeline(argv, prog="g2t run"):
     from g2t._pipeline import run
 
     # every g2t.* logger (the steps and the orchestrator) goes to the console and to OUTPUT/g2t-run.log
-    rl = runlog.start("g2t", "g2t run", Path(args.output).expanduser() / "g2t-run.log", quiet=args.quiet)
+    rl = runlog.start("g2t", "g2t run", Path(args.output).expanduser() / "g2t-run.log", quiet=args.quiet,
+                      verbose=args.verbose)
     rl.logger.info("input: %s", ", ".join(args.input))
     rl.logger.info("output: %s", args.output)
     try:

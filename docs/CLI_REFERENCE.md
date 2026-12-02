@@ -115,6 +115,7 @@ run:
   -w, --workers N       parallel NCBI requests (default: 3; 8 with an API key,
                         which allows 10 requests/s)
   -q, --quiet           no progress output
+  -v, --verbose         also print and log DEBUG lines
 
 examples:
   g2t-download -t Polynoidae -o gb                 first download (markers)
@@ -133,7 +134,7 @@ Re-running skips records already downloaded. Exit status 1 if records failed.
 ```text
 usage: g2t run [-h] [--version] -i INPUT [INPUT ...] -o OUTPUT
                [--stream | --no-stream] [--batch] [--max-tasks MAX_TASKS]
-               [--resume] [--quiet] [--skip-extract] [--skip-classify]
+               [--resume] [--quiet] [-v] [--skip-extract] [--skip-classify]
                [--no-verify] [--skip-voucher] [--skip-organize] [--no-screen]
                [--skip-reconcile] [--reconcile-min-confidence {high,medium}]
                [--normalize-columns] [--drop-empty-gene-columns]

@@ -420,6 +420,7 @@ output/
 ├── organized_genes/                      # Step 4, matrix
 │   └── organized_species_voucher.csv     # main output: one row per specimen, one column per gene
 ├── .g2t_params.json                      # reconcile settings of the last run (--resume re-runs 3b / 4 when they change)
+├── .g2t_steps.json                       # step manifest: SHA-256 of each step's output and fingerprints of its inputs (--resume trusts only matching steps)
 └── g2t_run.json                          # date, command, versions (g2t, Python, Biopython, pandas, ete3, pyyaml), parameters, input files (path, size, SHA-256), taxonomy source
 ```
 
@@ -449,7 +450,7 @@ Or use an external dictionary:
 g2t-classify -i input.csv -o output --path-dict custom_dict.txt
 ```
 
-`--path-dict` accepts `.txt` (one line per gene: `new_gene: synonym 1, synonym 2`), `.csv` (columns `gene,synonyms`, synonyms separated by commas) or `.py` (a variable `gene_dict`); `.yaml` is not accepted. The entries are added to the built-in dictionary.
+`--path-dict` accepts `.txt` (one line per gene: `new_gene: synonym 1, synonym 2`), `.csv` (columns `gene,synonyms`, synonyms separated by commas) `.yaml` / `.json` (gene → list of synonyms or a comma-separated string, optionally under a top-level `gene_dict` key; data only, nothing is executed) or `.py` (a variable `gene_dict`; it is run as code, so a warning is shown: prefer yaml/json). The entries are added to the built-in dictionary.
 
 A new gene type must also be listed in `g2t-classify --mtgenes-list` or `--ntgenes-list` (otherwise it is matched only in the second round, without a per-gene length range) and in `g2t-organize --gene-order` (otherwise it gets no column in the matrix). The `g2t` pipeline command does not pass these options, so run Steps 2 and 4 separately.
 
@@ -485,7 +486,7 @@ The pipeline (`g2t`) writes `OUT/g2t_run.json` with the date, the command, the v
 
 - **Large files**: use `--stream` to avoid running out of memory.
 - **Many files**: use `--batch` to process them in parallel.
-- **Resuming**: use `--resume` to skip steps that are already done. If the reconcile settings differ from the previous run (stored in `OUT/.g2t_params.json`), Steps 3b and 4 are re-run. Re-running `g2t-classify` into the same directory first removes that step's previous outputs.
+- **Resuming**: use `--resume` to skip steps that are already done. A step counts as done only when `OUT/.g2t_steps.json` holds an entry whose output SHA-256 and input fingerprints still match; an edited output, a changed input, a crash in the middle of a step or an old directory without a manifest runs the step again (the log says why). `g2t_run.json` is written at the start of the run (`status`: running → success / failed / interrupted, with `error`), so a crash or Ctrl-C leaves a record. `-v/--verbose` prints and logs DEBUG lines for `g2t run` and `g2t download`. If the reconcile settings differ from the previous run (stored in `OUT/.g2t_params.json`), Steps 3b and 4 are re-run. Re-running `g2t-classify` into the same directory first removes that step's previous outputs.
 
 ---
 

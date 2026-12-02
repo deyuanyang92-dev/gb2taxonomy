@@ -410,6 +410,7 @@ output/
 ├── organized_genes/                      # Step 4 矩阵
 │   └── organized_species_voucher.csv     # 主输出：每个标本一行，每个基因一列
 ├── .g2t_params.json                      # 上次运行的核对设置（设置改变时 --resume 重跑 3b / 4）
+├── .g2t_steps.json                       # 步级清单：每步输出的 SHA-256 和输入指纹（--resume 只信与清单一致的步骤）
 └── g2t_run.json                          # 完整流程：日期、命令、各软件版本、全部参数、输入 GenBank 文件（路径、大小、SHA-256）、分类信息来源
 ```
 
@@ -439,7 +440,7 @@ gene_types:
 g2t-classify -i input.csv -o output --path-dict custom_dict.txt
 ```
 
-`--path-dict` 接受 `.txt`（每行一个基因：`new_gene: synonym 1, synonym 2`）、`.csv`（列 `gene,synonyms`，同义词用逗号分隔）或 `.py`（定义变量 `gene_dict`）；不接受 `.yaml`。其中的条目会加入内置词典。
+`--path-dict` 接受 `.txt`（每行一个基因：`new_gene: synonym 1, synonym 2`）、`.csv`（列 `gene,synonyms`，同义词用逗号分隔）、`.yaml` / `.json`（基因 → 同义词列表，或逗号分隔的字符串；可放在顶层键 `gene_dict` 下；只读数据，不执行代码）或 `.py`（定义变量 `gene_dict`，会被当作代码执行，运行时给出警告，建议改用 yaml/json）。其中的条目会加入内置词典。
 
 新基因类型还需列入 `g2t-classify --mtgenes-list` 或 `--ntgenes-list`（否则只在第二轮匹配，没有该基因自己的长度范围），并列入 `g2t-organize --gene-order`（否则矩阵中没有这一列）。`g2t` 流程命令不传递这些参数，因此需单独运行 Step 2 和 Step 4。
 
@@ -471,7 +472,7 @@ pip install pandas biopython openpyxl pyyaml
 
 - **大文件处理**: 使用 `--stream` 参数，避免内存溢出
 - **多文件处理**: 使用 `--batch` 参数并行处理
-- **断点续传**: 使用 `--resume` 参数跳过已完成步骤；凭证号核对的设置与上次不同时（记录在 `OUT/.g2t_params.json`），Step 3b 和 4 会重跑。同一目录重跑 `g2t-classify` 会先清除该步骤上次的输出。
+- **断点续传**: 使用 `--resume` 参数跳过已完成步骤。步骤是否“已完成”由 `OUT/.g2t_steps.json` 判定：输出文件的 SHA-256 和输入指纹都与记录一致才跳过；输出被改动、输入变了、中途崩溃或旧目录没有清单，该步重跑（日志写明原因）。`g2t_run.json` 运行一开始就写入（`status`: running → success / failed / interrupted，含 `error`），崩溃或 Ctrl-C 后也能看到。`-v/--verbose` 让 `g2t run`、`g2t download` 把 DEBUG 行同时打到终端和日志。凭证号核对的设置与上次不同时（记录在 `OUT/.g2t_params.json`），Step 3b 和 4 会重跑。同一目录重跑 `g2t-classify` 会先清除该步骤上次的输出。
 
 ---
 

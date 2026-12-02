@@ -1049,6 +1049,7 @@ def add_selection_args(p: argparse.ArgumentParser) -> None:
         help="parallel NCBI requests (default: 3; 8 with an API key, which allows 10 requests/s)",
     )
     r.add_argument("-q", "--quiet", action="store_true", help="no progress output")
+    r.add_argument("-v", "--verbose", action="store_true", help="also print and log DEBUG lines")
 
 
 def default_workers(api_key: str | None = None) -> int:
@@ -1122,7 +1123,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # dry runs write nothing, not even the log file
     rl = runlog.start("g2t.download", "g2t-download", None if a.dry_run else Path(out) / "g2t-download.log",
-                      quiet=a.quiet)
+                      quiet=a.quiet, verbose=a.verbose)
     try:
         res = _run_main(a, out, accs)
     except KeyboardInterrupt:

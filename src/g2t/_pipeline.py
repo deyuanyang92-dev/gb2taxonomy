@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from g2t.manifest import StepManifest, sha256_file
 from g2t.runlog import redact_argv
 from g2t.utils import is_valid_output
 
@@ -41,6 +42,8 @@ def _run_step(
     log_lines: list[str],
     fallback_dir: Path | None = None,
     fallback_glob: str | None = None,
+    manifest: StepManifest | None = None,
+    inputs: list[tuple[Path, bool]] | None = None,
 ) -> str | None:
     """Run a single pipeline step.
 
@@ -52,7 +55,14 @@ def _run_step(
             _find_fallback(fallback_dir, fallback_glob, output_path, f"Step {step_num}")
         return None
 
-    if resume and is_valid_output(output_path):
+    why = None
+    if resume and is_valid_output(output_path) and manifest is not None:
+        why = manifest.why_not(step_num, output_path, inputs or [])
+        if why:
+            msg = f"Step {step_num}: --resume cannot reuse {output_path}: {why}; running it again"
+            log_lines.append(msg)
+            logger.info(msg)
+    if resume and is_valid_output(output_path) and why is None:
         msg = f"Step {step_num} skipped (resume): {output_path}"
         log_lines.append(msg)
         logger.info(msg)
@@ -68,6 +78,8 @@ def _run_step(
         msg = f"Step {step_num} done: {output_path} ({result.rows} rows, {result.elapsed:.1f}s)"
         log_lines.append(msg)
         logger.info(msg)
+        if manifest is not None and is_valid_output(output_path):
+            manifest.record(step_num, output_path, inputs or [])
 
     if fallback_dir and fallback_glob and not is_valid_output(output_path):
         _find_fallback(fallback_dir, fallback_glob, output_path, f"Step {step_num}")
@@ -75,13 +87,24 @@ def _run_step(
 
 
 def _sha256(path: str) -> str:
-    import hashlib
+    return sha256_file(path)
 
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+
+def _write_run_record(out_root: Path, prov: dict[str, Any]) -> None:
+    (out_root / "g2t_run.json").write_text(json.dumps(prov, indent=1, default=str), encoding="utf-8")
+
+
+def _mark_run(out_root: Path, status: str, error: str | None = None) -> None:
+    """Set ``status`` in g2t_run.json when the run is still marked "running" (it stopped early)."""
+    f = out_root / "g2t_run.json"
+    try:
+        prov = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if prov.get("status") == "running":
+        prov["status"], prov["error"] = status, error
+        prov["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        _write_run_record(out_root, prov)
 
 
 def provenance(params: dict[str, Any]) -> dict[str, Any]:
@@ -104,7 +127,22 @@ def provenance(params: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def run(
+def run(*args: Any, **kwargs: Any) -> PipelineResult:
+    """Run the full g2t pipeline (see ``_run``); an exception or Ctrl-C marks g2t_run.json as not finished."""
+    import inspect
+
+    out = inspect.signature(_run).bind(*args, **kwargs).arguments["output_dir"]
+    try:
+        return _run(*args, **kwargs)
+    except KeyboardInterrupt:
+        _mark_run(Path(out).expanduser().resolve(), "interrupted")
+        raise
+    except BaseException as e:
+        _mark_run(Path(out).expanduser().resolve(), "failed", f"{type(e).__name__}: {e}")
+        raise
+
+
+def _run(
     input_files: list[str],
     output_dir: str,
     stream: bool = True,
@@ -163,7 +201,26 @@ def run(
     out_reconciled = voucher_dir / "reconciled_species_voucher.csv"
     out_organized = organize_dir / "organized_species_voucher.csv"
 
+    # the record exists from the first second: a crash or Ctrl-C leaves status "running"/"failed", not nothing
+    from g2t.extract import discover_gb_files
+
+    gb_files, _, _ = discover_gb_files([p for p in input_files if Path(p).exists()])
+    gb_inputs = [(Path(f), True) for f in gb_files]  # raw inputs: size + mtime, not a full hash
+    manifest = StepManifest(out_root / ".g2t_steps.json")
+    prov = provenance(run_params)
+    prov["inputs"] = [
+        {"path": str(Path(f).resolve()), "bytes": Path(f).stat().st_size, "sha256": _sha256(f)} for f in gb_files
+    ]
+    prov["taxonomy_source"] = (
+        "ete3 local NCBI taxonomy database"
+        if prov["versions"].get("ete3")
+        else "NCBI Taxonomy via Entrez, cached in gb_metadata/taxonomy_cache.json (empty without network)"
+    )
+    prov["status"] = "running"
+    _write_run_record(out_root, prov)
+
     def _fail(msg: str) -> PipelineResult:
+        _mark_run(out_root, "failed", msg)
         return PipelineResult(
             success=False,
             output_dir=str(out_root),
@@ -195,6 +252,8 @@ def run(
         log_lines=log_lines,
         fallback_dir=extract_dir,
         fallback_glob="*final*.csv",
+        manifest=manifest,
+        inputs=gb_inputs,
     )
     if err:
         return _fail(err)
@@ -220,6 +279,8 @@ def run(
         log_lines=log_lines,
         fallback_dir=classify_dir,
         fallback_glob="*assigned*all*.csv",
+        manifest=manifest,
+        inputs=[(out_final_csv, False)],
     )
     if err:
         return _fail(err)
@@ -249,6 +310,10 @@ def run(
             msg = "--no-verify: restored the annotation-only tables of a previous verify run: " + ", ".join(back)
             log_lines.append(msg)
             logger.info(msg)
+
+    if not skip_classify and is_valid_output(out_assigned_all):
+        # step 2b rewrites the table: the entry must describe the table the later steps read
+        manifest.record(2, out_assigned_all, [(out_final_csv, False)])
 
     # --resume must not reuse 3/3b/4 outputs made with other settings (step 2b rewrites the
     # assigned table, so switching --no-verify on/off invalidates the voucher table too)
@@ -293,6 +358,8 @@ def run(
         log_lines=log_lines,
         fallback_dir=voucher_dir,
         fallback_glob="updated_species_voucher*.csv",
+        manifest=manifest,
+        inputs=[(out_assigned_all, False)],
     )
     if err:
         return _fail(err)
@@ -318,6 +385,8 @@ def run(
             ),
             quiet=quiet,
             log_lines=log_lines,
+            manifest=manifest,
+            inputs=[(out_updated_voucher, False)],
         )
         if err:
             return _fail(err)
@@ -341,6 +410,8 @@ def run(
         kwargs=step4_kwargs,
         quiet=quiet,
         log_lines=log_lines,
+        manifest=manifest,
+        inputs=[(organize_input, False)],
     )
     if err:
         return _fail(err)
@@ -364,22 +435,15 @@ def run(
         log_lines.extend(lines5)
         for line in lines5:
             logger.info("  " + line)
+        if not skip_organize and is_valid_output(out_organized):
+            # step 5 adds screen_flags to the matrix: the entry must describe the final matrix
+            manifest.record(4, out_organized, [(organize_input, False)])
 
     elapsed = time.monotonic() - start_time
-    prov = provenance(run_params)
-    from g2t.extract import discover_gb_files
-
-    gb_files, _, _ = discover_gb_files([p for p in input_files if Path(p).exists()])
-    prov["inputs"] = [
-        {"path": str(Path(f).resolve()), "bytes": Path(f).stat().st_size, "sha256": _sha256(f)} for f in gb_files
-    ]
-    prov["taxonomy_source"] = (
-        "ete3 local NCBI taxonomy database"
-        if prov["versions"].get("ete3")
-        else "NCBI Taxonomy via Entrez, cached in gb_metadata/taxonomy_cache.json (empty without network)"
-    )
     prov["steps_completed"], prov["elapsed_s"] = steps_completed, round(elapsed, 1)
-    (out_root / "g2t_run.json").write_text(json.dumps(prov, indent=1, default=str), encoding="utf-8")
+    prov["status"], prov["error"] = "success", None
+    prov["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    _write_run_record(out_root, prov)
     return PipelineResult(
         success=True,
         output_dir=str(out_root),

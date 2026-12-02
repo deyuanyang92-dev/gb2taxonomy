@@ -104,12 +104,38 @@ def init_gene_groups(
 # =========================
 def read_gene_dict_file(path_dict: str) -> dict[str, list[str]]:
     """Read a user gene dictionary (.txt ``gene: syn 1, syn 2`` lines, .csv with ``gene,synonyms``,
-    or .py defining ``gene_dict``). Raises on a missing, unreadable or empty file."""
+    .yaml/.json mapping gene -> synonyms, or .py defining ``gene_dict`` (run as code)).
+    Raises on a missing, unreadable or empty file."""
     if not os.path.exists(path_dict):
         raise FileNotFoundError(f"Gene dictionary file not found: {path_dict}")
     ext = os.path.splitext(path_dict)[1].lower()
     new_dict: dict[str, list[str]] = {}
-    if ext == ".py":
+    if ext in (".yaml", ".yml", ".json"):
+        # data only: nothing in the file is executed
+        with open(path_dict, encoding="utf-8") as f:
+            if ext == ".json":
+                import json
+
+                data = json.load(f)
+            else:
+                import yaml
+
+                data = yaml.safe_load(f)
+        if isinstance(data, dict) and isinstance(data.get("gene_dict"), dict):
+            data = data["gene_dict"]
+        if not isinstance(data, dict):
+            raise ValueError(f"{path_dict}: expected a mapping gene -> list of synonyms")
+        for gene, syns in data.items():
+            if isinstance(syns, str):
+                syns = syns.split(",")
+            if not isinstance(syns, (list, tuple)):
+                raise ValueError(f"{path_dict}: synonyms of {gene!r} must be a list or a comma-separated string")
+            new_dict[str(gene).strip().lower()] = [str(s).strip().lower() for s in syns if str(s).strip()]
+    elif ext == ".py":
+        import warnings
+
+        warnings.warn(f"{path_dict}: a .py gene dictionary is executed as code; use .yaml, .json, .csv or .txt",
+                      stacklevel=2)
         spec = importlib.util.spec_from_file_location("ext_dict", path_dict)
         if spec is None or spec.loader is None:
             raise ImportError(f"cannot load {path_dict}")
@@ -133,7 +159,7 @@ def read_gene_dict_file(path_dict: str) -> dict[str, list[str]]:
             gene = row.gene.strip().lower()
             new_dict[gene] = [s.strip().lower() for s in str(row.synonyms).split(",") if s.strip()]
     else:
-        raise ValueError(f"Unsupported gene dictionary format: {ext} (use .txt, .csv or .py)")
+        raise ValueError(f"Unsupported gene dictionary format: {ext} (use .yaml, .json, .csv, .txt or .py)")
     if not new_dict:
         raise ValueError(f"No gene entries in {path_dict}")
     return new_dict
