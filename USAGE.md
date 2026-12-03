@@ -267,7 +267,8 @@ g2t-screen -i gb/markers --g2t OUT --tree --iqtree                              
 |---|---|
 | `phylo_flags.csv` | 记录错误：单条序列落在别的科或属中。`evidence` 列给出跨基因印证——同一标本其他基因都正常，说明这条序列本身有问题（污染或混样）；其他基因也错位，说明可能是标本鉴定错误 |
 | `phylo_taxon_notes.csv` | 分类问题：整个属的位置有问题、两个属互相嵌套（异名）、本属只有这一条序列 |
-| `<基因>.tre` | 每个标记的树 |
+| `<基因>.tre` | 每个标记的树，tip 标签为 `科|学名|登录号` |
+| `<基因>.acc.tre` | 同一棵树，tip 只有登录号（供程序读取） |
 
 背景序列下载到 `OUT/background/`，再次运行时只下载新增的记录。
 
@@ -554,5 +555,7 @@ BLAST 相似度只有 70–80% 时，LCA 不可靠：库里没有近缘序列，
 | `placement_n_tips` / `placement_note` | 树的序列数 / 备注（覆盖不足、工具缺失、失败原因） |
 
 `verdict.csv`：`declared` 撤销 BLAST 冲突（原因写 `overturned by placement`，flag 可为 OK）；`foreign` 确认冲突；`unresolved` 记为 CHECK。工作目录 `organized_genes/blastcheck/place/<基因>_<登录号>/` 保留比对、树和 AU 报告。`--place-jobs`（默认 4）为并行记录数，线程平分 `--threads`。
+
+**只放置指定记录（`--place-only`）**：`g2t-screen ... --blast-db DB --place-only PP652280,ON716040`（或 `--place-only accs.txt`，每行一个登录号，`#` 开头为注释）。隐含 `--place`；只对列出的记录建树，不论 BLAST 是否判争议，其余记录不放置。BLAST 库不全导致争议集膨胀（几百条）时，用它只检验关心的几条。
 
 另外：本地 ete3 分类库比 BLAST 库旧、不认识命中的 taxid 时，用 g2t 表中该登录号的科 / 属补齐谱系（此前 Opheliidae 试点因此出现 25 条假冲突）。`blastcheck.csv` 新增 `declared_lineage` 列。

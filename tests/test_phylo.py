@@ -268,3 +268,16 @@ def test_final_judged_flag_beats_ok_and_dropped_flag_is_ok():
     j = {("MT1", "coi"): "flagged", ("MT1", "16s"): "ok", ("X1", "coi"): "flagged", ("Y1", "coi"): "not judged"}
     got = ph.final_judged(j, kept={("MT1", "coi")})  # X1 flag was dropped (synonym genera)
     assert got == {"MT1": "flagged", "X1": "ok", "Y1": "not judged"}
+
+
+def test_label_tree_family_organism_accession():
+    tips = [
+        Tip("PX620130.1", "Ophelia translucens", "Ophelia", "Opheliidae", True),
+        Tip("AB1.1", "Hyboscolex pacificus", "Hyboscolex", "Scalibregmatidae", False),
+        Tip("AB2.1", "Notomastus sp. (X)", "Notomastus", "Capitellidae", False),
+    ]
+    out = ph.label_tree("((PX620130.1:0.1,AB1.1:0.2):0.1,AB2.1:0.3);", tips)
+    assert "Opheliidae|Ophelia_translucens|PX620130.1" in out
+    assert "Scalibregmatidae|Hyboscolex_pacificus|AB1.1" in out
+    assert "Capitellidae|Notomastus_sp._X_|AB2.1" in out
+    assert " " not in out

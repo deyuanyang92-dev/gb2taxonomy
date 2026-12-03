@@ -38,6 +38,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -101,6 +102,7 @@ def orient(seqs: dict[str, str], n_ref: int = 5) -> tuple[dict[str, str], list[s
     """Put every sequence on one strand, set by the ``n_ref`` longest ones. The references are first put on a
     common strand themselves (longest first, each against those already placed), so a reverse-complemented
     reference cannot flip the batch."""
+
     def wins(x: str) -> tuple[np.ndarray, np.ndarray]:
         f, r = sc._windows(x, 11)
         return np.unique(f), np.unique(r)
@@ -109,7 +111,7 @@ def orient(seqs: dict[str, str], n_ref: int = 5) -> tuple[dict[str, str], list[s
         f, r = sc._windows(x, 11)
         return np.intersect1d(r, ref).size > np.intersect1d(f, ref).size
 
-    refs = sorted(seqs, key=lambda k: len(seqs[k]), reverse=True)[:n_ref + 1]
+    refs = sorted(seqs, key=lambda k: len(seqs[k]), reverse=True)[: n_ref + 1]
     placed: dict[str, np.ndarray] = {}
     strand: dict[str, str] = {}
     for k in refs:
@@ -147,8 +149,9 @@ class NoAlignedColumns(ValueError):
     """Every alignment column is gap-rich: the sequences share no alignable region (non-homologous data)."""
 
 
-def build_tree(seqs: dict[str, str], tools: Tools, work: Path, threads: int = 0,
-               max_gap: float = 0.9) -> tuple[str, dict[str, float]]:
+def build_tree(
+    seqs: dict[str, str], tools: Tools, work: Path, threads: int = 0, max_gap: float = 0.9
+) -> tuple[str, dict[str, float]]:
     """Align, drop columns with >= ``max_gap`` gaps, infer a tree. Returns (newick, coverage per name)."""
     threads = threads or os.cpu_count() or 1
     names = {f"s{i}": k for i, k in enumerate(seqs)}  # safe tip names
@@ -159,8 +162,11 @@ def build_tree(seqs: dict[str, str], tools: Tools, work: Path, threads: int = 0,
     else:
         with open(aln, "w") as fh:
             # --threadit 0: MAFFT's multithreaded iterative refinement is otherwise not reproducible
-            subprocess.run([tools.aligner, "--auto", "--thread", str(threads), "--threadit", "0", "--quiet", str(fa)],
-                           stdout=fh, check=True)
+            subprocess.run(
+                [tools.aligner, "--auto", "--thread", str(threads), "--threadit", "0", "--quiet", str(fa)],
+                stdout=fh,
+                check=True,
+            )
     a = _read_fasta(aln)
     m = np.array([list(a[t]) for t in names])
     keep = (m == "-").mean(axis=0) < max_gap
@@ -180,8 +186,11 @@ def build_tree(seqs: dict[str, str], tools: Tools, work: Path, threads: int = 0,
         nwk = subprocess.run(args + [str(trim)], check=True, capture_output=True, text=True).stdout
     else:
         pre = work / "iq"
-        subprocess.run([tools.tree, "-s", str(trim), "-B", "1000", "-T", str(threads), "--prefix", str(pre), "-quiet",
-                        "-redo"], check=True, capture_output=True)
+        subprocess.run(
+            [tools.tree, "-s", str(trim), "-B", "1000", "-T", str(threads), "--prefix", str(pre), "-quiet", "-redo"],
+            check=True,
+            capture_output=True,
+        )
         nwk = (work / "iq.treefile").read_text()
     from io import StringIO
 
@@ -193,6 +202,27 @@ def build_tree(seqs: dict[str, str], tools: Tools, work: Path, threads: int = 0,
     buf = StringIO()
     Phylo.write(tree, buf, "newick")
     return buf.getvalue().strip(), cover
+
+
+def tip_label(t: Tip) -> str:
+    """Readable tip label for the saved tree: family|organism|accession (newick-safe: no spaces or , : ; ( ) [ ])."""
+    s = f"{t.family or 'NA'}|{t.organism or 'NA'}|{t.name}"
+    return re.sub(r"[\s,:;()\[\]']+", "_", s)
+
+
+def label_tree(nwk: str, tips: Iterable[Tip]) -> str:
+    """Newick with every tip renamed by :func:`tip_label` (the tree used for the decisions keeps accessions)."""
+    from io import StringIO
+
+    from Bio import Phylo
+
+    lab = {t.name: tip_label(t) for t in tips}
+    tree = Phylo.read(StringIO(nwk), "newick")
+    for c in tree.get_terminals():
+        c.name = lab.get(c.name, c.name)
+    buf = StringIO()
+    Phylo.write(tree, buf, "newick")
+    return buf.getvalue().strip()
 
 
 # ------------------------------------------------------------------ splits and decisions
@@ -230,8 +260,9 @@ def splits(newick: str) -> tuple[list[str], list[tuple[int, float]]]:
     return tips, out
 
 
-def neighbours(i: int, n: int, parts: list[tuple[int, float]], usable: int, support: float = 0.9,
-               min_others: int = 2) -> tuple[int, float]:
+def neighbours(
+    i: int, n: int, parts: list[tuple[int, float]], usable: int, support: float = 0.9, min_others: int = 2
+) -> tuple[int, float]:
     """The smallest side of a split with support >= ``support`` that holds tip ``i`` and >= ``min_others``
     usable other tips: (mask of those others, support); (0, 0) if none. Root-independent."""
     full = (1 << n) - 1
@@ -248,8 +279,13 @@ def neighbours(i: int, n: int, parts: list[tuple[int, float]], usable: int, supp
     return best, best_sup
 
 
-def resolved_tips(tips: list[Tip], parts: list[tuple[int, float]], cover: dict[str, float],
-                  support: float = 0.9, min_cover: float = 0.5) -> set[str]:
+def resolved_tips(
+    tips: list[Tip],
+    parts: list[tuple[int, float]],
+    cover: dict[str, float],
+    support: float = 0.9,
+    min_cover: float = 0.5,
+) -> set[str]:
     """Study tips whose position the tree settles *and agrees with their name* (a supported split with >= 2
     usable others, all of the tip's family, >= 1 of its genus). Anything else is *not judged*: it is no
     positive evidence for specimen_check."""
@@ -280,8 +316,15 @@ class Tip:
     study: bool  # True: the studied taxon; False: background
 
 
-def judge(tips: list[Tip], parts: list[tuple[int, float]], cover: dict[str, float], study_family: str,
-          support: float = 0.9, min_cover: float = 0.5, fast: bool = True) -> tuple[list[dict], list[dict]]:
+def judge(
+    tips: list[Tip],
+    parts: list[tuple[int, float]],
+    cover: dict[str, float],
+    study_family: str,
+    support: float = 0.9,
+    min_cover: float = 0.5,
+    fast: bool = True,
+) -> tuple[list[dict], list[dict]]:
     """(record flags, taxon notes) for the study tips of one gene tree."""
     n = len(tips)
     usable = sum(1 << i for i, t in enumerate(tips) if cover.get(t.name, 0) >= min_cover)
@@ -296,8 +339,9 @@ def judge(tips: list[Tip], parts: list[tuple[int, float]], cover: dict[str, floa
             continue
         others = [j for j in members if nb >> j & 1]
         fams = {tips[j].family for j in others}
-        mates = [j for j in members if j != i and tips[j].study and t.genus and tips[j].genus == t.genus
-                 and usable >> j & 1]
+        mates = [
+            j for j in members if j != i and tips[j].study and t.genus and tips[j].genus == t.genus and usable >> j & 1
+        ]
         mates_in = sum(1 for j in mates if nb >> j & 1)
         level = ""
         if study_family not in fams and len(fams) <= 2:
@@ -308,9 +352,18 @@ def judge(tips: list[Tip], parts: list[tuple[int, float]], cover: dict[str, floa
                 level, where = "genus", "/".join(sorted(ogen))
         if not level:
             continue
-        raw.append({"i": i, "level": level, "where": where, "support": round(sup, 2), "mates": len(mates),
-                    "mates_in": mates_in, "others": [tips[j].name for j in others],
-                    "neighbours": "; ".join(sorted({tips[j].organism for j in others}))[:200]})
+        raw.append(
+            {
+                "i": i,
+                "level": level,
+                "where": where,
+                "support": round(sup, 2),
+                "mates": len(mates),
+                "mates_in": mates_in,
+                "others": [tips[j].name for j in others],
+                "neighbours": "; ".join(sorted({tips[j].organism for j in others}))[:200],
+            }
+        )
     # a genus flagged as a whole (congeners with it, or most of the genus flagged) is a taxonomic note
     by_genus: dict[str, list[dict]] = {}
     for r in raw:
@@ -322,15 +375,32 @@ def judge(tips: list[Tip], parts: list[tuple[int, float]], cover: dict[str, floa
             t = tips[r["i"]]
             if whole or not r["mates"] or r["mates_in"] >= 0.5 * r["mates"]:
                 # the genus as a whole, or its only sequence: a question of genus placement / names
-                notes.append({"genus": g, "level": r["level"], "where": r["where"], "support": r["support"],
-                              "accession": t.name, "organism": t.organism, "others": r["others"],
-                              "why": "genus as a whole" if whole or r["mates"] else "only sequence of its genus"})
+                notes.append(
+                    {
+                        "genus": g,
+                        "level": r["level"],
+                        "where": r["where"],
+                        "support": r["support"],
+                        "accession": t.name,
+                        "organism": t.organism,
+                        "others": r["others"],
+                        "why": "genus as a whole" if whole or r["mates"] else "only sequence of its genus",
+                    }
+                )
                 continue
             kind = "outside_family" if r["level"] == "family" else "inside_other_genus"
-            rows.append({"accession": t.name, "organism": t.organism, "flag": kind, "others": r["others"],
-                         "note": f"sits in {r['where']} (support {r['support']}); "
-                                 f"{r['mates']} other {t.genus} sequences elsewhere",
-                         "support": r["support"], "neighbours": r["neighbours"]})
+            rows.append(
+                {
+                    "accession": t.name,
+                    "organism": t.organism,
+                    "flag": kind,
+                    "others": r["others"],
+                    "note": f"sits in {r['where']} (support {r['support']}); "
+                    f"{r['mates']} other {t.genus} sequences elsewhere",
+                    "support": r["support"],
+                    "neighbours": r["neighbours"],
+                }
+            )
     return rows, notes
 
 
@@ -338,8 +408,12 @@ def judge(tips: list[Tip], parts: list[tuple[int, float]], cover: dict[str, floa
 
 
 def _table(g2t_dir: str | Path) -> pd.DataFrame:
-    return pd.read_csv(Path(g2t_dir) / "labeled_genes" / "assigned_genes_types_all.csv", dtype=str,
-                       keep_default_na=False, low_memory=False)
+    return pd.read_csv(
+        Path(g2t_dir) / "labeled_genes" / "assigned_genes_types_all.csv",
+        dtype=str,
+        keep_default_na=False,
+        low_memory=False,
+    )
 
 
 def study_family(g2t_dir: str | Path) -> str:
@@ -349,8 +423,9 @@ def study_family(g2t_dir: str | Path) -> str:
     return str(fam.mode().iloc[0]) if len(fam) else "study"
 
 
-def marker_sets(inputs: Iterable[str], g2t_dir: str | Path, study: bool,
-                family: str = "", genes: Iterable[str] | None = None) -> dict[str, dict[str, tuple[str, Tip]]]:
+def marker_sets(
+    inputs: Iterable[str], g2t_dir: str | Path, study: bool, family: str = "", genes: Iterable[str] | None = None
+) -> dict[str, dict[str, tuple[str, Tip]]]:
     """{gene: {accession.version: (sequence, Tip)}} from a g2t run (single-gene records + mitogenome genes).
     genes: which genes to take (default MARKERS, the tree/BLAST set)."""
     want = set(MARKERS if genes is None else genes)
@@ -363,8 +438,9 @@ def marker_sets(inputs: Iterable[str], g2t_dir: str | Path, study: bool,
 
     def tip(row: pd.Series, acc: str) -> Tip:
         fam = row.get("Family", "") or family
-        return Tip(acc, row["Organism"], sc.genus_of(row["Organism"], row.get("Genus", "")),
-                   family if study else fam, study)
+        return Tip(
+            acc, row["Organism"], sc.genus_of(row["Organism"], row.get("Genus", "")), family if study else fam, study
+        )
 
     rows = {r["ACCESSION"]: r for _, r in a.iterrows()}
     for acc, gene in zip(a["ACCESSION"], a["gene_type"]):
@@ -421,6 +497,7 @@ def representatives(entries: dict[str, tuple[str, Tip]], cap: int, keep: set[str
 def intermixed_genera(rows: list[dict], notes: list[dict]) -> tuple[list[dict], list[dict]]:
     """Genus A inside genus B and B inside A (any marker): the two names are used for one lineage
     (synonyms or unsettled limits, e.g. Ophiodromus / Oxydromus), a taxon note rather than record errors."""
+
     def gen(r: dict) -> str:
         return sc.genus_of(r["organism"])
 
@@ -442,11 +519,21 @@ def intermixed_genera(rows: list[dict], notes: list[dict]) -> tuple[list[dict], 
         # keep the record flags and add the note.
         synonyms = both and any(count[(gen(r), w)] >= 2 and count.get((w, gen(r)), 0) >= 2 for w in where)
         if both:
-            notes.append({"gene": r["gene"], "genus": gen(r), "organism": r["organism"], "accession": r["accession"],
-                          "level": "genus", "where": "/".join(where), "support": r["support"],
-                          "why": "genera intermixed: synonyms or unsettled genus limits" if synonyms else
-                                 "genera intermixed, one record each way: synonyms or two swapped samples",
-                          "group_distance": r.get("group_distance")})
+            notes.append(
+                {
+                    "gene": r["gene"],
+                    "genus": gen(r),
+                    "organism": r["organism"],
+                    "accession": r["accession"],
+                    "level": "genus",
+                    "where": "/".join(where),
+                    "support": r["support"],
+                    "why": "genera intermixed: synonyms or unsettled genus limits"
+                    if synonyms
+                    else "genera intermixed, one record each way: synonyms or two swapped samples",
+                    "group_distance": r.get("group_distance"),
+                }
+            )
         if not synonyms:
             keep.append(r)
     return keep, notes
@@ -465,13 +552,15 @@ def related_families(taxon: str, n: int = 6, gene: str = "COI,16S,18S,28S", min_
     info = dl._call(Entrez.efetch, True, db="taxonomy", id=tid, retmode="xml")[0]
     own = {name} | {x["ScientificName"] for x in info.get("LineageEx", []) if x.get("Rank") == "family"}
     for anc in reversed(info.get("LineageEx", [])):
-        r = dl._call(Entrez.esearch, True, db="taxonomy", term=f"txid{anc['TaxId']}[Subtree] AND family[Rank]",
-                     retmax=500)
+        r = dl._call(
+            Entrez.esearch, True, db="taxonomy", term=f"txid{anc['TaxId']}[Subtree] AND family[Rank]", retmax=500
+        )
         ids = r["IdList"]
         if len(ids) - 1 < n:
             continue
-        fams = [x["ScientificName"] for x in dl._call(Entrez.efetch, True, db="taxonomy", id=",".join(ids),
-                                                         retmode="xml")]
+        fams = [
+            x["ScientificName"] for x in dl._call(Entrez.efetch, True, db="taxonomy", id=",".join(ids), retmode="xml")
+        ]
         counts = []
         for f, fid in zip(fams, ids):
             if f in own:
@@ -479,14 +568,16 @@ def related_families(taxon: str, n: int = 6, gene: str = "COI,16S,18S,28S", min_
             term, _ = dl.build_query(fid, dl.DownloadOptions(gene=gene))
             counts.append((dl.count(term), f))
         chosen = [f for c, f in sorted(counts, reverse=True) if c >= min_records][:n]
-        logger.info("background for %s: %s (from %s %s)", name, ", ".join(chosen), anc.get("Rank", ""),
-                    anc["ScientificName"])
+        logger.info(
+            "background for %s: %s (from %s %s)", name, ", ".join(chosen), anc.get("Rank", ""), anc["ScientificName"]
+        )
         return chosen
     return []
 
 
-def fetch_background(families: list[str], out_dir: str | Path, gene: str = "COI,16S,18S,28S"
-                     ) -> list[tuple[list[str], str]]:
+def fetch_background(
+    families: list[str], out_dir: str | Path, gene: str = "COI,16S,18S,28S"
+) -> list[tuple[list[str], str]]:
     """Download the families' marker records (incremental) and type their genes (g2t steps 1-2)."""
     from g2t import download as dl
     from g2t.classify import classify
@@ -495,8 +586,7 @@ def fetch_background(families: list[str], out_dir: str | Path, gene: str = "COI,
     out = Path(out_dir)
     dirs = []
     for f in families:
-        res = dl.download(f, str(out / f), dl.DownloadOptions(gene=gene), progress=False,
-                          audit=False)
+        res = dl.download(f, str(out / f), dl.DownloadOptions(gene=gene), progress=False, audit=False)
         dirs.append(res.out_dir)
     g2t_dir = out / "g2t"
     extract(dirs, str(g2t_dir / "gb_metadata"), stream=True, final_name="final.csv")
@@ -504,8 +594,9 @@ def fetch_background(families: list[str], out_dir: str | Path, gene: str = "COI,
     return [(dirs, str(g2t_dir))]
 
 
-def distance_check(rows: list[dict], study: dict[str, tuple[str, Tip]],
-                   entries: dict[str, tuple[str, Tip]]) -> list[dict]:
+def distance_check(
+    rows: list[dict], study: dict[str, tuple[str, Tip]], entries: dict[str, tuple[str, Tip]]
+) -> list[dict]:
     """Keep a tree flag only if the sequence is also closer (shared 11-mers) to the group it sits in than
     to its nearest congener. A well-supported placement can still be an artefact: Travisia forbesii
     HQ025027 COI sat in Cirratulidae (support 1.0) but is 3.9% from another T. forbesii and >= 31% from
@@ -519,8 +610,11 @@ def distance_check(rows: list[dict], study: dict[str, tuple[str, Tip]],
         genus = entries[acc][1].genus
         group_d = min((sc.pdist(q, sc.kmers(entries[o][0], 11), 11) for o in r["others"]), default=1.0)
         # congeners flagged by the same tree cannot veto each other (two contaminants of one genus), F-011
-        own = [sc.pdist(q, sc.kmers(s, 11), 11) for a, (s, t) in study.items()
-               if a != acc and a not in flagged and genus and t.genus == genus]
+        own = [
+            sc.pdist(q, sc.kmers(s, 11), 11)
+            for a, (s, t) in study.items()
+            if a != acc and a not in flagged and genus and t.genus == genus
+        ]
         own_d = min(own, default=None)
         r["group_distance"] = round(group_d, 4)
         r["own_genus_distance"] = None if own_d is None else round(own_d, 4)
@@ -528,8 +622,13 @@ def distance_check(rows: list[dict], study: dict[str, tuple[str, Tip]],
         if own_d is None or group_d < own_d or (group_d >= 1.0 and own_d >= 1.0):
             kept.append(r)
         else:
-            logger.info("%s: tree places it in %s, but it is closer to its own genus (%.1f%% vs %.1f%%): "
-                        "not flagged", acc, r["note"].split(" (")[0], 100 * own_d, 100 * group_d)
+            logger.info(
+                "%s: tree places it in %s, but it is closer to its own genus (%.1f%% vs %.1f%%): not flagged",
+                acc,
+                r["note"].split(" (")[0],
+                100 * own_d,
+                100 * group_d,
+            )
     return kept
 
 
@@ -581,8 +680,9 @@ def specimen_check(flags: pd.DataFrame, judged: dict[str, str], matrix: Path) ->
         if "flagged" in states:
             evidence.append("other markers of the specimen misplaced too: specimen misidentified?")
         elif "ok" in states:
-            evidence.append("other markers of the specimen sit correctly: this sequence is wrong "
-                            "(contamination or mix-up)")
+            evidence.append(
+                "other markers of the specimen sit correctly: this sequence is wrong (contamination or mix-up)"
+            )
         else:
             evidence.append("no other marker judged")
     flags["other_markers"] = other
@@ -590,10 +690,20 @@ def specimen_check(flags: pd.DataFrame, judged: dict[str, str], matrix: Path) ->
     return flags
 
 
-def phylo_screen(inputs: list[str], g2t_dir: str | Path, background: list[tuple[list[str], str]],
-                 family: str = "", markers: Iterable[str] = MARKERS, out_dir: str | Path | None = None,
-                 iqtree: bool = False, threads: int = 0, support: float | None = None, min_cover: float = 0.5,
-                 cap: int = 800, bg_per_family: int = 12) -> tuple[pd.DataFrame, pd.DataFrame]:
+def phylo_screen(
+    inputs: list[str],
+    g2t_dir: str | Path,
+    background: list[tuple[list[str], str]],
+    family: str = "",
+    markers: Iterable[str] = MARKERS,
+    out_dir: str | Path | None = None,
+    iqtree: bool = False,
+    threads: int = 0,
+    support: float | None = None,
+    min_cover: float = 0.5,
+    cap: int = 800,
+    bg_per_family: int = 12,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Record flags and taxon notes for every marker with background sequences."""
     tools = Tools.find(iqtree)
     support = resolve_support(support, tools.tree_kind)
@@ -624,48 +734,85 @@ def phylo_screen(inputs: list[str], g2t_dir: str | Path, background: list[tuple[
             except NoAlignedColumns as e:
                 logger.warning("%s: no tree (%s): sequences are not alignable, marker skipped", gene, e)
                 continue
-        (out / f"{gene}.tre").write_text(nwk)
         names, parts = splits(nwk)
         tips = [entries[nm][1] for nm in names]
+        (out / f"{gene}.acc.tre").write_text(nwk)  # accessions only (machine use)
+        (out / f"{gene}.tre").write_text(label_tree(nwk, tips))  # family|organism|accession (for reading)
         r, nt = judge(tips, parts, cover, family, support, min_cover, fast=gene in sc.FAST)
         r = distance_check(r, study[gene], entries)
         for x in nt:  # a lone sequence almost identical to another family is a contaminant, not a taxon question
             q = sc.kmers(entries[x["accession"]][0], 11)
-            x["group_distance"] = round(min((sc.pdist(q, sc.kmers(entries[o][0], 11), 11) for o in x["others"]),
-                                            default=1.0), 4)
+            x["group_distance"] = round(
+                min((sc.pdist(q, sc.kmers(entries[o][0], 11), 11) for o in x["others"]), default=1.0), 4
+            )
             lone = x["why"] == "only sequence of its genus"
             if x["level"] == "family" and lone and x["group_distance"] <= NEAR_FAMILY:
-                r.append({"accession": x["accession"], "organism": x["organism"], "flag": "outside_family",
-                          "others": x["others"], "support": x["support"], "group_distance": x["group_distance"],
-                          "own_genus_distance": None, "neighbours": "",
-                          "note": f"sits in {x['where']} (support {x['support']}), {x['group_distance']:.1%} "
-                                  "from it; only sequence of its genus"})
+                r.append(
+                    {
+                        "accession": x["accession"],
+                        "organism": x["organism"],
+                        "flag": "outside_family",
+                        "others": x["others"],
+                        "support": x["support"],
+                        "group_distance": x["group_distance"],
+                        "own_genus_distance": None,
+                        "neighbours": "",
+                        "note": f"sits in {x['where']} (support {x['support']}), {x['group_distance']:.1%} "
+                        "from it; only sequence of its genus",
+                    }
+                )
         nt = [x for x in nt if x["accession"] not in {y["accession"] for y in r}]
         flagged = {x["accession"] for x in r}
         placed = resolved_tips(tips, parts, cover, support, min_cover)
         for t in tips:
             if t.study:
-                judged_g[(t.name, gene)] = ("flagged" if t.name in flagged else "ok" if t.name in placed
-                                            else "not judged")
+                judged_g[(t.name, gene)] = (
+                    "flagged" if t.name in flagged else "ok" if t.name in placed else "not judged"
+                )
         for x in r:
             x["gene"] = gene
         for x in nt:
             x["gene"] = gene
         rows += r
         notes += nt
-        logger.info("%s: %d %s + %d background sequences; %d flagged, %d taxon notes", gene, len(ing), family,
-                    len(bgs), len(r), len(nt))
+        logger.info(
+            "%s: %d %s + %d background sequences; %d flagged, %d taxon notes",
+            gene,
+            len(ing),
+            family,
+            len(bgs),
+            len(r),
+            len(nt),
+        )
     rows, notes = intermixed_genera(rows, notes)
     judged = final_judged(judged_g, {(x["accession"], x["gene"]) for x in rows})
-    cols = ["gene", "accession", "organism", "flag", "note", "support", "group_distance", "own_genus_distance",
-            "neighbours"]
-    flags = specimen_check(pd.DataFrame(rows, columns=cols), judged,
-                           Path(g2t_dir) / "organized_genes" / "organized_species_voucher.csv")
+    cols = [
+        "gene",
+        "accession",
+        "organism",
+        "flag",
+        "note",
+        "support",
+        "group_distance",
+        "own_genus_distance",
+        "neighbours",
+    ]
+    flags = specimen_check(
+        pd.DataFrame(rows, columns=cols), judged, Path(g2t_dir) / "organized_genes" / "organized_species_voucher.csv"
+    )
     flags.to_csv(out / "phylo_flags.csv", index=False)
-    (out / "phylo_stamp.json").write_text(json.dumps(
-        {"fingerprint": study_fingerprint(inputs, g2t_dir), "support": support, "iqtree": iqtree,
-         "tree_tool": tools.tree_kind}))
-    tn = pd.DataFrame(notes, columns=["gene", "genus", "organism", "accession", "level", "where", "why", "support",
-                                      "group_distance"])
+    (out / "phylo_stamp.json").write_text(
+        json.dumps(
+            {
+                "fingerprint": study_fingerprint(inputs, g2t_dir),
+                "support": support,
+                "iqtree": iqtree,
+                "tree_tool": tools.tree_kind,
+            }
+        )
+    )
+    tn = pd.DataFrame(
+        notes, columns=["gene", "genus", "organism", "accession", "level", "where", "why", "support", "group_distance"]
+    )
     tn.to_csv(out / "phylo_taxon_notes.csv", index=False)
     return flags, tn

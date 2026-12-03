@@ -2,6 +2,12 @@
 
 ## 未发布
 
+### g2t-screen --tree：树文件 tip 标签改为 科|种|登录号（2026-12-03）
+- `<基因>.tre` 的 tip 标签由纯登录号改为 `科|学名|登录号`（如 `Opheliidae|Ophelia_translucens|PX620130.1`），直接看树即可判断类群归属；仅登录号的树另存为 `<基因>.acc.tre`。判定逻辑不变（本来就用科/属信息）。`phylo.tip_label`、`phylo.label_tree`，测试 `tests/test_phylo.py::test_label_tree_family_organism_accession`。
+
+### g2t-screen --place-only：只对指定记录建树（2026-12-03）
+- 新增 `--place-only ACC[,ACC...]|FILE`（隐含 `--place`，仍需 `--blast-db`）：只对指定登录号做 BLAST 命中类群 + 科的建树放置（FastTree，不能定则 IQ-TREE + AU），不论 BLAST 是否判争议，其余记录不放置。复用 `blastplace.place_all`（新增参数 `only`）与 `parse_only`。动机：代理库使争议集膨胀到 364 条，全量放置约 3 h。测试 `tests/test_blastplace.py`。
+
 ### g2t-screen --place：建树 + AU 检验 BLAST 冲突（2026-12-02）
 - 新模块 `g2t/blastplace.py`；`g2t-screen --place`（需 `--blast-db`）、`--place-model`、`--place-jobs`。只对 BLAST 有冲突的记录建树：查询序列 + 声明的科 + BLAST 命中类群。FastTree（SH ≥0.90）只能确认 BLAST；推翻 BLAST 需 IQ-TREE 约束树 + AU 检验（p < 0.05，候选集含无约束 ML 树）。输出 `blastplace.csv` 与 `blastcheck.csv` 的 `placement_hypothesis`、`ufboot`、`au_p` 等列。
 - 只检验科及以上的冲突：同科内属 / 种级冲突不建树、不被撤销（端到端试跑中 LC919452–5 *Thoracophelia arctica* 100% 同 *T. minuta* 曾被判 declared）；gate=no_hit 不检验；只有 1 个外来组时从同基因其他记录的命中补第三组（两组时无根树满足两个约束，试跑中 18S 对 Streptophyta 全部 AU 判不了）；未建成树的记录 placement 留空而非 unresolved（试跑中 93/120 条因此成为 CHECK 噪声）。

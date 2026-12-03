@@ -272,7 +272,8 @@ Output is written to `OUT/organized_genes/phylo/`:
 |---|---|
 | `phylo_flags.csv` | Records that sit in another family or genus. The `evidence` column gives the cross-marker check: the specimen's other markers sit correctly means this sequence is wrong (contamination or mix-up); they are misplaced too means the specimen may be misidentified. |
 | `phylo_taxon_notes.csv` | Questions for the taxonomy: a whole genus placed elsewhere, intermixed genera (synonyms), or the only sequence of a genus. |
-| `<gene>.tre` | One tree per marker. |
+| `<gene>.tre` | One tree per marker; tip labels are `family|organism|accession`. |
+| `<gene>.acc.tre` | The same tree with accession-only tips (for programs). |
 
 Background records go to `OUT/background/`, and reruns fetch only new records. Opheliidae took about 3 minutes, download included. It flagged exactly PX620130 (in *Hyboscolex*), HM746718 (in *Notomastus*) and OQ417162 (in *Armandia*), the three records found by hand.
 
@@ -568,5 +569,7 @@ Results go to `organized_genes/blastplace.csv` and are merged into `blastcheck.c
 | `placement_n_tips` / `placement_note` | Sequences in the tree / notes (low coverage, missing tool, failure) |
 
 In `verdict.csv`, `declared` withdraws the BLAST conflict (reason `overturned by placement`, the flag can be OK); `foreign` confirms it; `unresolved` is CHECK. The work folder `organized_genes/blastcheck/place/<gene>_<accession>/` keeps alignments, trees and the AU report. `--place-jobs` (default 4) records run in parallel and share `--threads`.
+
+**Placing chosen records only (`--place-only`)**: `g2t-screen ... --blast-db DB --place-only PP652280,ON716040` (or `--place-only accs.txt`, one accession per line, `#` starts a comment). Implies `--place`; only the listed records are placed, whether or not BLAST disputes them, and no others. Use it when an incomplete BLAST database inflates the disputed set to hundreds of records.
 
 Also: when the local ete3 taxonomy is older than the BLAST database and does not know a hit's taxid, the hit's lineage comes from the family / genus the g2t table gives that accession (25 false conflicts in the Opheliidae pilot came from this). `blastcheck.csv` gains a `declared_lineage` column.
