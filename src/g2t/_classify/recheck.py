@@ -7,7 +7,7 @@ import re
 from typing import Any
 
 from g2t._classify.config import MatchConfig
-from g2t._classify.match import _build_result, _mtgenome_min, _record_group
+from g2t._classify.match import _build_result, _mtgenome_min, _record_group, title_independent_mtgenome
 from g2t._classify.text import _negative_hit, any_match, clean_definition, clean_length
 
 logger = logging.getLogger("g2t.classify")  # one logger name for the whole step
@@ -17,6 +17,9 @@ logger = logging.getLogger("g2t.classify")  # one logger name for the whole step
 # Round 2: Recheck unmatched
 # =========================
 def recheck_match_row(row: dict[str, Any], config: MatchConfig) -> dict[str, Any]:
+    forced = title_independent_mtgenome(row)
+    if forced:
+        return forced
     definition = clean_definition(row.get("Definition", ""))
     organelle = str(row.get("organelle", "")).strip()
     molecule_type = str(row.get("MoleculeType", "")).lower().strip()

@@ -10,7 +10,7 @@ import pandas as pd
 
 from g2t._classify.config import MatchConfig
 from g2t._classify.conflict import conflict_check_and_reassign
-from g2t._classify.match import _mtgenome_min, _record_group, first_round_match
+from g2t._classify.match import _mtgenome_min, _record_group, first_round_match, title_independent_mtgenome
 from g2t._classify.recheck import recheck_match_row
 from g2t._classify.report import _save_csv
 from g2t._classify.tables import (
@@ -32,6 +32,9 @@ logger = logging.getLogger("g2t.classify")  # one logger name for the whole step
 # Row processing
 # =========================
 def process_row(row: dict[str, Any], config: MatchConfig) -> dict[str, Any]:
+    forced = title_independent_mtgenome(row)
+    if forced:
+        return forced
     prelim = first_round_match(row, config)
     gene_type_str = prelim["gene_type"]
 
@@ -113,7 +116,7 @@ def process_prematch(
         keep &= df["Length"] >= lo
     if hi is not None:
         keep &= df["Length"] <= hi
-    # plastid records (plastomes ~120-220 kb) are checked against --length2_cpgenes instead
+    # plastid records (plastomes ~120-220 kb) are checked against --length2-cpgenes instead
     plastid = pd.Series(
         [
             _record_group(str(o).lower() if pd.notna(o) else "", str(d) if pd.notna(d) else "") == "plastid"
@@ -133,7 +136,7 @@ def process_prematch(
             "classify round 1",
             lambda r: (
                 f"length {int(r['Length'])} bp outside {config.global_length_range} "
-                "(global length filter; change with --length_range2_all)"
+                "(global length filter; change with --length-range2-all)"
             ),
         )
     )

@@ -8,7 +8,6 @@ and is never written into the ``assembler`` column.
 """
 from __future__ import annotations
 
-import argparse
 import json
 import time
 import urllib.parse
@@ -17,6 +16,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from g2t._argparse import ArgumentParser
 from g2t.litmethods import CACHE_VERSION, ENA, Cache, _get
 
 NCBI = "https://api.ncbi.nlm.nih.gov/datasets/v2/genome/accession"
@@ -109,7 +109,7 @@ def build(table: str | pd.DataFrame, cache: Cache, limit: int = 0, workers: int 
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="g2t-genome", description=(__doc__ or "").split("\n\n")[0])
+    ap = ArgumentParser(prog="g2t-genome", description=(__doc__ or "").split("\n\n")[0])
     ap.add_argument("table", help="mitostats.csv from g2t-mitostats")
     ap.add_argument("-o", "--out", default="genome_assemblies.csv")
     ap.add_argument("--limit", type=int, default=0)

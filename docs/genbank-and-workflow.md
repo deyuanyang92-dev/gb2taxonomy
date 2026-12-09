@@ -48,6 +48,13 @@
 
 **选项：** `--no-verify` 跳过第 2b 步，保留按注释得到的类型。
 
+**2026-12 更新：**
+
+- 第 0 步下载后自动做完整性审计。可疑遗漏写入 `audit.tsv`，可用 `g2t-download -a audit.tsv` 补下；`--no-audit` 跳过。
+- 第 2b 步对未归类记录（unmatched、filtered）做六框翻译，再用 24 个 Pfam 模型检索，结果写入 `unlabeled_check.csv`；`--no-protein` 跳过。
+- 第 5 步 `g2t-screen` 除 k-mer 距离外还做翻译检查（所有读框都有内部终止密码子 → 疑似 NUMT）；`--blast` 加 BLAST 共识对照学名；k-mer、基因树、BLAST、翻译四层证据合并为 `verdict.csv`。
+- 线粒体统计分支：`g2t-sra`（SRA/ENA run）、`g2t-litmethods`（论文 Methods）、`g2t-genome`（同一 BioSample 的核基因组）分别查测序平台和组装软件，再由 `g2t-methods` 合并为 `methods_final.csv`，每个值注明来源。
+
 ## 图 3　逻辑图：三处关键判断
 
 **3a　基因类型（第 2、2b 步）**

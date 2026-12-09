@@ -1,15 +1,9 @@
 """
 CLI entry points for g2t.
 
-Installed as console scripts:
-  g2t             → main_pipeline
-  g2t-download    → main_download
-  g2t-extract     → main_extract
-  g2t-classify    → main_classify
-  g2t-voucher     → main_voucher
-  g2t-reconcile   → main_reconcile
-  g2t-curate      → main_curate
-  g2t-organize    → main_organize
+`g2t <command> ...` runs any command (`g2t download`, `g2t run`, `g2t verify`, ...);
+each is also installed as its own console script (`g2t-download`, ...). `g2t -i ... -o ...`
+without a command runs the pipeline, as before. See COMMANDS for the list.
 """
 
 from __future__ import annotations
@@ -17,6 +11,8 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+
+from g2t._argparse import ArgumentParser
 
 
 def _configure_logging():
@@ -38,72 +34,120 @@ def _version_flag(argv, prog: str) -> None:
 
 
 def check_dependencies():
-    """Check required and optional dependencies, print helpful messages if missing."""
-    missing_required = []
-    missing_optional = []
+    """Exit with one copy-and-paste install command if a required dependency is missing.
 
-    # Required dependencies
-    try:
-        import pandas  # noqa: F401
-    except ImportError:
-        missing_required.append("pandas")
-
-    try:
-        import Bio  # noqa: F401
-    except ImportError:
-        missing_required.append("biopython")
-
-    try:
-        import yaml  # noqa: F401
-    except ImportError:
-        missing_required.append("pyyaml (reads the gene dictionary data/gene_dict.yaml)")
-
-    # Optional dependencies
-    try:
-        import ete3  # noqa: F401
-    except ImportError:
-        missing_optional.append("ete3 (optional, for NCBI taxonomy lookup)")
-
-    if missing_required:
-        print("\n" + "=" * 60, file=sys.stderr)
-        print("ERROR: Missing required dependencies!", file=sys.stderr)
-        print("=" * 60, file=sys.stderr)
-        print(f"\nMissing: {', '.join(missing_required)}\n", file=sys.stderr)
-        print("Please install with one of the following methods:\n", file=sys.stderr)
-        print("  # Method 1: Install g2t (recommended)", file=sys.stderr)
-        print("  pip install -e /path/to/gb2taxonomy\n", file=sys.stderr)
-        print("  # Method 2: Install dependencies directly", file=sys.stderr)
-        print("  pip install pandas biopython\n", file=sys.stderr)
-        print("  # Method 3: Using conda/mamba", file=sys.stderr)
-        print("  mamba create -n g2t python=3.10 pandas biopython -y", file=sys.stderr)
-        print("  mamba activate g2t", file=sys.stderr)
-        print("  pip install -e /path/to/gb2taxonomy\n", file=sys.stderr)
-        print("=" * 60 + "\n", file=sys.stderr)
+    ete3 is not checked: it is not needed (taxonomy falls back to NCBI by TaxonID) and cannot be
+    imported on Python >= 3.13, so a warning about it on every command was noise.
+    """
+    missing = []
+    for module, package in (("pandas", "pandas"), ("Bio", "biopython"), ("yaml", "pyyaml"), ("openpyxl", "openpyxl")):
+        try:
+            __import__(module)
+        except ImportError:
+            missing.append(package)
+    if missing:
+        print(f"g2t: missing required packages: {', '.join(missing)}", file=sys.stderr)
+        print("Install g2t with its dependencies, from the gb2taxonomy folder:", file=sys.stderr)
+        print("  pip install -e .", file=sys.stderr)
+        print(f"or only the missing packages:\n  pip install {' '.join(missing)}", file=sys.stderr)
         sys.exit(1)
 
-    if missing_optional:
-        import logging
 
-        logging.warning(f"Optional dependencies not installed: {', '.join(missing_optional)}")
-
-
-def _organize_extra(drop_empty: bool, split_by: str = "") -> dict | None:
-    if not drop_empty and not split_by:
+def _organize_extra(drop_empty: bool, split_by: str = "", refseq: str = "both") -> dict | None:
+    if not drop_empty and not split_by and refseq == "both":
         return None
     from g2t.organize import OrganizeConfig
 
-    return {"config": OrganizeConfig(drop_empty_gene_columns=drop_empty, split_by=split_by)}
+    return {"config": OrganizeConfig(drop_empty_gene_columns=drop_empty, split_by=split_by, refseq=refseq)}
+
+
+# name, entry function, group, one-line summary. Order = order in `g2t --help`.
+COMMANDS: list[tuple[str, str, str, str]] = [
+    ("download", "main_download", "Get the data", "download GenBank records of a taxon from NCBI"),
+    ("run", "main_pipeline", "Specimen x gene matrix", "whole pipeline: GenBank files -> specimen x gene matrix"),
+    ("extract", "main_extract", "Specimen x gene matrix", "step 1: metadata table from GenBank files"),
+    ("classify", "main_classify", "Specimen x gene matrix", "step 2: gene type of each record"),
+    ("verify", "main_verify", "Specimen x gene matrix", "step 2b: check gene types against the sequence"),
+    ("voucher", "main_voucher", "Specimen x gene matrix", "step 3: specimen voucher of each record"),
+    ("reconcile", "main_reconcile", "Specimen x gene matrix", "step 3b: merge voucher variants"),
+    ("organize", "main_organize", "Specimen x gene matrix", "step 4: build the matrix"),
+    ("screen", "main_screen", "Specimen x gene matrix", "step 5: possible contamination / misidentification"),
+    ("curate", "main_curate", "Specimen x gene matrix", "step 6: correct the matrix from your own table"),
+    ("mitostats", "main_mitostats", "Mitogenome reports", "sequencing, assembly and publication of mitogenomes"),
+    ("cite", "main_cite", "Mitogenome reports", "find the papers of records marked Unpublished"),
+    ("sra", "main_sra", "Mitogenome reports", "raw SRA/ENA runs behind each mitogenome"),
+    ("litmethods", "main_litmethods", "Mitogenome reports", "sequencing/assembly methods from the papers"),
+    ("methods", "main_methods", "Mitogenome reports", "merge record, SRA and paper methods into one table"),
+    ("genome", "main_genome", "Mitogenome reports", "nuclear genome assembly of the same BioSample"),
+    ("lookup", "main_lookup", "Mitogenome reports", "local library: look up an accession or scan a family"),
+]
+
+QUICK_START = """\
+quick start:
+  g2t download -t Priapulidae -o gb --dry-run     # what does NCBI hold?
+  g2t download -t Priapulidae -o gb               # -> gb/markers/*.gb
+  g2t run -i gb/markers -o out                    # -> out/organized_genes/organized_species_voucher.csv
+  g2t download -t Annelida -o gb --mitogenome --header-only
+  g2t mitostats -i gb/mitogenome-header -o mito   # mitogenome tables, figures, HTML report"""
+
+
+def overview() -> str:
+    """The command list shown by `g2t` and `g2t --help`."""
+    from g2t import RELEASE
+
+    lines = [
+        f"g2t {RELEASE} - GenBank to Taxonomy: from an NCBI taxon to a specimen x gene matrix",
+        "",
+        "usage: g2t <command> [options]      (each command is also installed as g2t-<command>)",
+        "       g2t <command> --help         options of one command",
+    ]
+    group = ""
+    for name, _fn, grp, summary in COMMANDS:
+        if grp != group:
+            group = grp
+            lines += ["", f"{grp.lower()}:"]
+        lines.append(f"  {name:<12}{summary}")
+    lines += ["", QUICK_START, "", "manual: https://github.com/deyuanyang92-dev/gb2taxonomy (README, USAGE.md)"]
+    return "\n".join(lines)
 
 
 def main_pipeline(argv=None):
-    """g2t — Run the full GenBank-to-Taxonomy pipeline."""
+    """g2t — command dispatcher; without a command, run the full pipeline (`g2t run`)."""
+    args_in = list(sys.argv[1:] if argv is None else argv)
+    if not args_in:
+        print(overview())
+        return 0
+    if args_in[0] in ("-h", "--help"):
+        print(overview())
+        print("\nwithout a command, g2t runs the pipeline: g2t -i ... -o ... is the same as g2t run -i ... -o ...")
+        return 0
+    if args_in[0] == "--version":
+        _version_flag(args_in, "g2t")
+    if args_in[0] == "help" and len(args_in) > 1:
+        args_in = [args_in[1], "--help"]
+    by_name = {name: fn for name, fn, _g, _s in COMMANDS}
+    if args_in[0] == "run":
+        return _run_pipeline(args_in[1:], prog="g2t run")
+    if args_in[0] in by_name:
+        return globals()[by_name[args_in[0]]](args_in[1:])
+    if not args_in[0].startswith("-"):
+        print(f"g2t: unknown command '{args_in[0]}'\n", file=sys.stderr)
+        print(overview(), file=sys.stderr)
+        raise SystemExit(2)
+    return _run_pipeline(args_in, prog="g2t")
+
+
+def _run_pipeline(argv, prog="g2t run"):
+    """g2t run — the full GenBank-to-Taxonomy pipeline."""
     _version_flag(argv, "g2t")
-    # Check dependencies first
     check_dependencies()
 
-    ap = argparse.ArgumentParser(
-        prog="g2t",
-        description="GenBank to Taxonomy pipeline: extract -> classify -> voucher -> reconcile -> organize",
+    ap = ArgumentParser(
+        prog=prog,
+        description="Whole pipeline: GenBank files -> specimen x gene matrix "
+        "(extract, classify, verify, voucher, reconcile, organize, screen).",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="example:\n  g2t run -i gb/markers -o out\n  # -> out/organized_genes/organized_species_voucher.csv",
     )
     ap.add_argument("--version", action="store_true", help="Print the g2t version and exit")
     ap.add_argument("-i", "--input", nargs="+", required=True, help="GenBank files or directories")
@@ -115,49 +159,56 @@ def main_pipeline(argv=None):
         help="Stream the extraction step (default; same results, less memory on large inputs)",
     )
     ap.add_argument("--batch", action="store_true", help="Use batch parallel processing")
-    ap.add_argument("--max_tasks", type=int, default=1, help="Max parallel tasks for batch mode")
+    ap.add_argument("--max-tasks", type=int, default=1, help="Max parallel tasks for batch mode")
     ap.add_argument("--resume", action="store_true", help="Skip steps whose output already exists")
     ap.add_argument(
         "--quiet", action="store_true", help="No progress messages or final summary (errors are still printed)"
     )
-    ap.add_argument("--skip_extract", action="store_true", help="Skip step 1 (use its output in -o)")
-    ap.add_argument("--skip_classify", action="store_true", help="Skip step 2 (use its output in -o)")
+    ap.add_argument("--skip-extract", action="store_true", help="Skip step 1 (use its output in -o)")
+    ap.add_argument("--skip-classify", action="store_true", help="Skip step 2 (use its output in -o)")
     ap.add_argument(
         "--no-verify",
         dest="no_verify",
         action="store_true",
         help="Keep the annotation's rRNA gene types (default: check them against the sequence, step 2b)",
     )
+    ap.add_argument("--skip-voucher", action="store_true", help="Skip step 3 (use its output in -o)")
+    ap.add_argument("--skip-organize", action="store_true", help="Skip step 4, the matrix")
     ap.add_argument(
         "--no-screen",
         dest="no_screen",
         action="store_true",
         help="Skip step 5, the contamination / misidentification screen",
     )
-    ap.add_argument("--skip_voucher", action="store_true", help="Skip step 3 (use its output in -o)")
-    ap.add_argument("--skip_organize", action="store_true", help="Skip step 4, the matrix")
     ap.add_argument(
-        "--skip_reconcile",
+        "--skip-reconcile",
         action="store_true",
         help="Do not merge voucher variants (organize exact-match vouchers only)",
     )
     ap.add_argument(
-        "--reconcile_min_confidence",
+        "--reconcile-min-confidence",
         choices=["high", "medium"],
         default="medium",
         help="Evidence needed to merge voucher variants (default: medium)",
     )
-    ap.add_argument("--normalize_columns", action="store_true", help="Normalize column names (spaces to underscores)")
+    ap.add_argument("--normalize-columns", action="store_true", help="Normalize column names (spaces to underscores)")
     ap.add_argument(
-        "--drop_empty_gene_columns",
+        "--drop-empty-gene-columns",
         action="store_true",
         help="Leave out gene columns that are empty in every row of the matrix (default: fixed layout)",
     )
     ap.add_argument(
-        "--split_by",
+        "--split-by",
         default="",
         metavar="COLUMN",
         help="Also write one matrix per value of COLUMN (e.g. Family, Order) into by_<COLUMN>/ with _summary.csv",
+    )
+    ap.add_argument(
+        "--refseq",
+        choices=["both", "original", "refseq"],
+        default="both",
+        help="RefSeq (NC_) copy and its source record in one specimen row: both = keep both LocusIDs (default), "
+        "original = drop the RefSeq copy, refseq = drop the source record",
     )
     args = ap.parse_args(argv)
 
@@ -180,7 +231,7 @@ def main_pipeline(argv=None):
         skip_screen=args.no_screen,
         reconcile_min_confidence=args.reconcile_min_confidence,
         normalize_columns=args.normalize_columns,
-        organize_extra=_organize_extra(args.drop_empty_gene_columns, args.split_by),
+        organize_extra=_organize_extra(args.drop_empty_gene_columns, args.split_by, args.refseq),
     )
 
     if not result.success:

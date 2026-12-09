@@ -28,6 +28,7 @@ import time
 
 import pandas as pd
 
+from g2t._argparse import ArgumentParser
 from g2t._extract.batch import (  # noqa: F401 - re-exported
     process_batch_mode,
 )
@@ -332,7 +333,7 @@ def main(argv=None):
         datefmt="%Y-%m-%d %H:%M:%S",
         encoding="utf-8",
     )
-    parser = argparse.ArgumentParser(
+    parser = ArgumentParser(
         description="GenBank Metadata Extractor (refactored): 3-strategy Assembly + record tracking",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
@@ -349,30 +350,30 @@ def main(argv=None):
         help="Stream processing (default; same results, less memory on large inputs)",
     )
     parser.add_argument("--batch", action="store_true", help="Batch mode (parallel)")
-    parser.add_argument("--max_tasks", type=int, default=4, help="Parallel processes in --batch mode")
-    parser.add_argument("--log_interval", type=int, default=5000, help="Log progress every N records (0 = never)")
+    parser.add_argument("--max-tasks", type=int, default=4, help="Parallel processes in --batch mode")
+    parser.add_argument("--log-interval", type=int, default=5000, help="Log progress every N records (0 = never)")
 
-    parser.add_argument("--metadata_delimiter", default=",", help="Column delimiter of the metadata table")
-    parser.add_argument("--assembly_delimiter", default="\t", help="Column delimiter of the assembly table")
-    parser.add_argument("--final_delimiter", default=",", help="Column delimiter of the merged table")
+    parser.add_argument("--metadata-delimiter", default=",", help="Column delimiter of the metadata table")
+    parser.add_argument("--assembly-delimiter", default="\t", help="Column delimiter of the assembly table")
+    parser.add_argument("--final-delimiter", default=",", help="Column delimiter of the merged table")
 
     exclusive_group = parser.add_mutually_exclusive_group()
     exclusive_group.add_argument(
-        "--only_assembly_meta", "-oam", action="store_true", help="Extract only the assembly / sequencing data"
+        "--only-assembly-meta", "-oam", action="store_true", help="Extract only the assembly / sequencing data"
     )
     exclusive_group.add_argument(
-        "--only_except_assembly_meta", "-oeam", action="store_true", help="Extract only the metadata (no assembly data)"
+        "--only-except-assembly-meta", "-oeam", action="store_true", help="Extract only the metadata (no assembly data)"
     )
 
     parser.add_argument(
-        "--update_taxonomy", action="store_true", help="Update the local ete3 NCBI taxonomy database first"
+        "--update-taxonomy", action="store_true", help="Update the local ete3 NCBI taxonomy database first"
     )
     parser.add_argument(
-        "--no_report", action="store_true", help="Do not write extraction_report.json and the error table"
+        "--no-report", action="store_true", help="Do not write extraction_report.json and the error table"
     )
-    parser.add_argument("--no_tracking", action="store_true", help="Do not write the per-record tracking table")
-    parser.add_argument("--no_recursive", action="store_true", help="Do not search subdirectories of the inputs")
-    parser.add_argument("--if_use_chunksize", action="store_true", help="(Legacy) same as --stream")
+    parser.add_argument("--no-tracking", action="store_true", help="Do not write the per-record tracking table")
+    parser.add_argument("--no-recursive", action="store_true", help="Do not search subdirectories of the inputs")
+    parser.add_argument("--if-use-chunksize", action="store_true", help="(Legacy) same as --stream")
 
     args = parser.parse_args(argv)
     result = extract(

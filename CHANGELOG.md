@@ -14,6 +14,17 @@
 
 - 新命令 `g2t-lookup`：把 g2t 结果目录（mitostats / methods_final / sra_runs / genome_assemblies / litmethods）导入本地库 `~/.cache/g2t/lookup.sqlite`（`--db` 或环境变量 `G2T_LOOKUP_DB` 可改），之后按登录号秒查：SRA run、平台、组装软件及来源、同 BioSample 核基因组、论文证据。`g2t-lookup ingest DIR` 导入；`g2t-lookup ACC` 一个登录号输出文本，多个或 `-f 列表` 输出 TSV（`--long` 每个 run/基因组/论文一行，`--format json`）；`--by run|biosample|gca|pmid` 反查；`stats` 看库内容；`--strict` 有未找到则退出码 1。身份是（登录号，版本）：不带版本取最高版本并写明，`OZ1.1` 而库里只有 `.2` 时报「版本不在库中」。多 run / 多基因组 / 共用 run 都按一对多存，整组替换；空标识行标 placeholder（「查过没结果」）不计数；旧目录不会覆盖新数据（`--force` 例外）；WAL + 事务，两个进程同时导入安全。本版只读 CSV，不联网。
 
+- 文档：USAGE 中英文新增「更新安装 / Updating」一节（`git pull` 后重跑 `pip install -e ".[report]"`，用 `g2t --version` 确认），README 安装一节补一句更新方法。
+
+- **命令入口统一为 `g2t <命令>`，帮助和安装说明重写。** 之前 `g2t --help` 只显示流水线选项，看不到 `g2t-download` 等其他 15 个命令。现在 `g2t` 或 `g2t --help` 按用途分组列出全部命令并给出快速上手示例；`g2t download …`、`g2t run …`、`g2t verify …` 等分别等同于 `g2t-download …` 等（旧命令名照常可用，`g2t -i … -o …` 仍跑流水线）；`g2t help <命令>` 显示该命令的选项；命令名拼错时报 `unknown command` 并列出命令。全部 16 个命令的长选项统一为连字符写法（如 `g2t run --skip-extract`、`g2t extract --max-tasks`、`g2t classify --path-dict`、`g2t organize --gene-order`），帮助只显示连字符写法；旧的下划线写法（`--max_tasks`、`--max_tasks=4`）仍接受，命令行上先改写成连字符再解析，旧脚本不用改。实现在新模块 `g2t/_argparse.py`（所有命令共用的 `ArgumentParser`），测试 `tests/test_option_spelling.py` 检查每个命令的 `--help` 不含下划线选项、两种写法解析结果相同。去掉每个命令启动时的 `Optional dependencies not installed: ete3` 警告（ete3 不是必需的，且在 Python 3.13 上已装也无法导入）；缺必需依赖时只给一条可复制的安装命令，并补查 openpyxl。USAGE 中英文安装一节改为一条命令。`docs/CLI_REFERENCE.md` 现包含全部 16 个命令。测试 `tests/test_cli_commands.py`。
+
+- **RefSeq 拷贝默认保留，并和原始记录放进同一标本行。** 之前默认排除 RefSeq，加 `--include-refseq` 后 NC_ 记录又单独占一行（安娜利达测试集 171 条 NC_ 中 126 条与其来源记录分在两个 species_voucher 行，同一标本被数两次）。现在：① `g2t-download` 默认包含 RefSeq（预测模型 srcdb_refseq_model 仍排除），`--no-refseq` 排除（目录名带 `no-refseq`，默认目录名不变），`--include-refseq` 保留为空操作；② `g2t-extract` 新增列 `refseq_source`，从 COMMENT 的 "identical to X" / "derived from X, Y" 解析来源登录号（无版本号，多个用 ; 连接），非 RefSeq 为空；③ `g2t-organize` / `g2t` 新增 `--refseq {both,original,refseq}`（默认 both）：来源记录在表里的 RefSeq 行并入来源行的 species_voucher；both 两个 LocusID 都写（原始记录在前，RefSeq 在后），original 丢弃 RefSeq 拷贝，refseq 丢弃来源记录；输出新增列 `refseq_copies`（"NC_x=SOURCE"）。`--mtgenome_prefer_nc yes`（及别名 `--mtgenome_dupli_write_nc`）仍可用，等同 `--refseq refseq`，并给出弃用警告。已有的 `markers` 下载目录，其查询变了（不再带 NOT refseq[filter]），下次运行会提示 query changed。
+- **分类：长度 ≥ 10 kb 的线粒体记录（非植物）无论标题怎么写都归为 mtgenome。** OR637230 的标题列了 15 个基因但没有 "genome" 字样，之前不会判为线粒体基因组。同时修正了冲突原因（Conflict_reason）里有误导性的文字。
+
+- `g2t-verify` 的蛋白检查改为对**所有记录**做（原来只查 unmatched / filtered）：已分型记录核对 agree / conflict，并新增 `mito_genome_suspect`——一条记录里命中 ≥4 个不同的线粒体蛋白基因（或长度 ≥10 kb 且 ≥3 个）而 g2t 没把它标成 mtgenome，多半是题名写成单个基因的线粒体基因组。Hesionidae 2,249 条约 6 秒。mtgenome 记录不再因含 12S/16S 被判 `new`。测试 `test_mitogenome_named_as_single_gene_is_suspect`。
+
+- `g2t-verify --suggest-dict`：把序列证明了基因、但标题没被字典认出的记录（verdict 为 new）的标题写法汇总成 `dict_suggestions.csv` 与 `dict_suggestions.txt`（可直接 `g2t-classify --path_dict`，需人工确认）。新模块 `g2t/dictsuggest.py`，测试 `tests/test_dictsuggest.py`。被 g2t 过滤（如长度不足）的记录只标 check，不算字典漏。
+
 - 新命令 `g2t-methods`：把 GenBank 记录、SRA run（`g2t-sra`）、论文（`g2t-litmethods`）三处的测序平台与组装软件合并成 `methods_final.csv`，每个值带来源（GenBank 记录 > SRA > 论文；只是被引用的论文不采信）。EBP 线粒体 6309 条：平台已知 5102，组装软件已知 4514（记录 4506 + 论文 8）。`--genome` 另加 `genome_assembly / genome_method / genome_seq_tech` 三列，仅作背景，不写入 `assembler`。
 
 - 新命令 `g2t-genome`：登录号 → BioSample → ENA 上同一标本的核基因组组装（GCA）→ NCBI datasets 的 assembly_method / sequencing_tech（如 Hifiasm, Purge_dups, Yahs + PacBio, Arima）。线粒体没写组装软件的 DToL/ERGA 记录借此补背景信息，不冒充线粒体组装软件。结果带缓存，重跑只查新增。查询按 25 个 BioSample / 20 个 GCA 分批并 6 线程并行（`--workers`），EBP 6309 条全量约 10 分钟、缓存命中重跑 1 秒（原为逐个串行，47 分钟只完成 8%）；NCBI 写的 "various"（提交者未给方法）视为无信息。全量结果：6309 条都有同一 BioSample 的核基因组，4919 条带方法；线粒体组装软件未知的 1795 条中 486 条得到 genome_method（MEGAHIT 203、Hifiasm+Purge_dups+Yahs 55 等）。
@@ -46,6 +57,20 @@
   - **翻译检查（`translate_check.py`）：** 蛋白编码标记（COI、cob 等）按无脊椎线粒体密码（表 5）六框翻译，所有读框都有内部终止密码子 → `numt_suspect`。
   - **统一判定 `verdict.csv`（`verdict.py`）：** 合并 k-mer、基因树、BLAST、翻译四层；≥ 2 层独立指向科 / 门以外 → `likely_contaminant`，指向其他属 → `likely_misidentified`，单层 → `suspect`，有 BLAST 正面证据且无标记 → `clean`，否则 `unchecked`。
   - **海蛹科 / 蚓科实测：** 见 `docs/evaluation/decontam.md`。
+- **修复 `g2t-download --mitogenome` 漏记录。** 原来要求标题含 "complete genome" 等字样，标题写 "mitochondrion, partial genome" 或 "mitochondrion sequence" 的线粒体基因组都被漏掉（如 KY753836、MT877120）。环节动物实测漏了 1,068 条中的 317 条。现在只看：线粒体记录且 ≥10 kb。
+- **按线粒体基因下载（`--gene COI` 等）时一并返回所有线粒体基因组**，不论其注释能否被检索到。异触虫科 COI 原来漏了 OQ729920、MT877120、MT877121。
+- **新增下载后完整性审计。** 每次按类群下载都统计未进入选择的记录（按 WGS、mRNA、TSA、RefSeq、>100 kb 分类），并检索可疑遗漏（≥10 kb 线粒体记录、标题写线粒体但缺过滤标记、线粒体基因检索漏掉的线粒体基因组）。可疑遗漏打印 WARNING 并写入 `<tag>/audit.tsv`，可直接用 `g2t-download -a` 补下；计数写入 `manifest.json`。`--no-audit` 跳过。测试：`tests/test_download_audit.py`。
+- 注意：README 中 Annelida 745 条线粒体基因组等统计用的是旧查询，按新查询重跑会更多。
+- **`--gene` 下载漏记录的根因修复**（证据见 `docs/evaluation/completeness.md`）：
+  - NCBI 对不在短语索引中的带引号短语返回 0 条，只给警告 `QuotedPhraseNotFound`，不报错。异齿蚕科 ATP6 标题 "ATP synthase Fo subunit 6" 带引号检索 0 条，按词检索 82 条。基因词典的同义词现在按词（AND）检索。
+  - 检索词取自分类用的基因词典全部同义词（KJ736596 "cytochrome oxidase subunit 1-like" 原来漏检）；一个同义词的所有词都出现在另一基因的同义词里时不用（"cytochrome c oxidase" 会检出 COX3）。
+  - "SSU rRNA"/"LSU rRNA" 不再因 12S 与 18S 共用而丢弃，改由线粒体过滤区分（海蛹科 LC919474–LC919484）。
+  - ND3、ND4L、ND6、ATP8 也并入线粒体基因组。
+  - 线粒体检索词加 `mitochondrial_genome[Title]`、`mitogenome[Title]`：DToL 的 OZ221966 没有线粒体过滤标记。
+  - 实测：异齿蚕科 ATP6 23→105；海蛹科 18S 98→101、28S 74→82；鳞沙蚕科 ND4L 1→8。
+- **审计新增 `suspect_gene_unnamed`**：列出没有任何基因检索能找到的记录；可疑记录全部列出（原来最多列 50 条）；审计检索失败记为未检查并警告。
+- **`--since` 增量更新**：账号列表始终取完整当前列表，修改日期只用来判断哪些要重下；原来索引滞后的记录会漏，已删除的记录会留着。
+- **新增未归类记录的蛋白检查**（`g2t-verify` 与流程第 2b 步，`--no-protein` 关闭）：unmatched、filtered 记录六框翻译后用 24 个 Pfam 模型检索（`g2t/protein_check.py`，模型 `data/marker_pfam.hmm.gz`）；基因专一模型命中的 unmatched 记录自动归类，其余列为候选，写入 `unlabeled_check.csv`。遗传密码按记录选（CDS /transl_table，否则质体 11、脊椎动物 2、其余 5）。3,839 条实测：COI、ATP6、CYTB、COX3 全部检出，非蛋白记录 0 误判。12S/16S 的 SSU/LSU 同义词除 mitochondrion[filter] 外也认标题里的 mitochondrion/mitochondrial。测试：`tests/test_protein_check.py`、`tests/test_ncbi_gene_titles.py`。
 
 - **`g2t-screen --tree`：用基因树检查污染和鉴定错误。** 做法参考 OrthoFinder 3：先宽收，再由系统发育决定归属；FAMSA 比对、修剪、FastTree 建树，可选 IQ-TREE。
   - **背景类群：** 自动从 NCBI 分类中选取近缘科（例如海蛹科 → Scolecida 的 6 个科），并增量下载。

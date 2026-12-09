@@ -318,8 +318,8 @@ def _runs_phase(con: sqlite3.Connection, rows: dict[str, dict[str, str]], source
         if a in found:
             lv, src, hit = found[a]
             runs_l = sorted(dict.fromkeys(r["run_accession"] for r in hit if r.get("run_accession")))
-            smp = {r.get("sample_accession", "") for r in hit} - {""}
-            _put(con, a, "ena_run", "ok", {"runs": runs_l, "level": lv, "source": src, "n_samples": len(smp)})
+            samples = {r.get("sample_accession", "") for r in hit} - {""}
+            _put(con, a, "ena_run", "ok", {"runs": runs_l, "level": lv, "source": src, "n_samples": len(samples)})
         else:
             _put(con, a, "ena_run", "failed" if a in unsure else "absent", {"none": True})
     con.commit()

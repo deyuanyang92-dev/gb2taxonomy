@@ -175,14 +175,14 @@ def test_query_change_is_flagged(tmp_path, fake):
     fake["list"] = accs("AB", 5)
     download("Priapulidae", str(tmp_path), DownloadOptions(include_large=True, tag="x"), progress=False)
     m = tmp_path / "x" / "manifest.json"
-    m.write_text(m.read_text().replace("NOT refseq[filter]", "NOT refseq[filter] AND old"))
+    m.write_text(m.read_text().replace("NOT wgs[filter]", "NOT wgs[filter] AND old"))
     fake["list"] = accs("AB", 3)
     with pytest.raises(ValueError, match="different query"):
         download("Priapulidae", str(tmp_path), DownloadOptions(include_large=True, tag="x"), progress=False)
     res = download("Priapulidae", str(tmp_path), DownloadOptions(), progress=False)
     assert res.query_changed is False
     d = tmp_path / "markers" / "manifest.json"
-    d.write_text(d.read_text().replace("NOT refseq[filter]", "NOT refseq[filter] AND old"))
+    d.write_text(d.read_text().replace("NOT wgs[filter]", "NOT wgs[filter] AND old"))
     fake["list"] = accs("AB", 2)
     res = download("Priapulidae", str(tmp_path), DownloadOptions(), progress=False)
     assert res.query_changed and res.removed == 1
@@ -192,7 +192,8 @@ def test_query_change_is_flagged(tmp_path, fake):
 def test_mitogenome_query_has_no_upper_length_and_takes_assembly_titles():
     q, tag = build_query("1", DownloadOptions(mitogenome=True))
     assert tag == "mitogenome" and "10000:999999999[SLEN]" in q and "30000" not in q
-    assert '"genome assembly"[Title]' in q and "100000[SLEN]" not in q
+    # "genome assembly, organelle: mitochondrion" titles are matched by mitochondrion[Title]
+    assert "mitochondrion[Title]" in q and "100000[SLEN]" not in q
 
 
 def test_failing_record_is_isolated_by_splitting(tmp_path, fake, monkeypatch):
@@ -254,8 +255,11 @@ def test_download_skips_report_queries_unless_asked(tmp_path, fake, monkeypatch)
     terms = []
     orig = dl.count
     monkeypatch.setattr(dl, "count", lambda t: terms.append(t) or orig(t))
-    download("Priapulidae", str(tmp_path), DownloadOptions(), progress=False)
+    download("Priapulidae", str(tmp_path), DownloadOptions(), progress=False, audit=False)
     assert len(terms) == 1  # only the selection itself
+    terms.clear()
+    res = download("Priapulidae", str(tmp_path), DownloadOptions(), progress=False)
+    assert len(terms) == 6 and "excluded" in res.audit  # selection + 5 audit counts (RefSeq is kept by default)
     terms.clear()
     res = download("Priapulidae", str(tmp_path), DownloadOptions(), progress=False, report=True)
     assert len(terms) > 10 and res.per_gene and res.composition
@@ -278,6 +282,7 @@ def test_since_auto_fetches_only_modified_records(tmp_path, fake):
     fake["fetched"].clear()
     fake["terms"].clear()
     fake["mdat"] = ["AB000003.2", "CD000001.1"]  # one updated, one new
+    fake["list"] = [a.replace("AB000003.1", "AB000003.2") for a in accs("AB", 20)] + ["CD000001.1"]
     res = download("Priapulidae", str(tmp_path), DownloadOptions(since="auto"), progress=False)
     assert any("2026/01/07:3000[MDAT]" in t for t in fake["terms"])  # last date minus 3 days
     assert sorted(fake["fetched"]) == ["AB000003.2", "CD000001.1"]
@@ -318,10 +323,24 @@ def test_no_store_with_since(tmp_path, fake):
     _set_date(tmp_path / "markers", "2026-02-01")
     fake["fetched"].clear()
     fake["mdat"] = ["EF000001.1"]
+    fake["list"] = accs("AB", 8) + ["EF000001.1"]
     download("Priapulidae", str(tmp_path), DownloadOptions(no_store=True, since="2026-03-01"), progress=False)
     assert fake["fetched"] == ["EF000001.1"]
     assert any("2026/03/01:3000[MDAT]" in t for t in fake["terms"])
     assert len(ids_in(tmp_path / "markers")) == 9
+
+
+def test_since_still_finds_records_without_new_mdat(tmp_path, fake):
+    """A record indexed late or moved into the taxon keeps an old MDAT: the full list still finds it."""
+    fake["list"] = accs("AB", 4)
+    download("Priapulidae", str(tmp_path), DownloadOptions(), progress=False)
+    _set_date(tmp_path / "markers", "2026-02-01")
+    fake["fetched"].clear()
+    fake["mdat"] = []
+    fake["list"] = accs("AB", 3) + ["ZZ000001.1"]  # AB000004 withdrawn, ZZ000001 old MDAT
+    res = download("Priapulidae", str(tmp_path), DownloadOptions(since="auto"), progress=False)
+    assert fake["fetched"] == ["ZZ000001.1"]
+    assert sorted(ids_in(tmp_path / "markers")) == sorted(fake["list"]) and res.removed == 1
 
 
 def test_cli_validates_arguments(capsys):

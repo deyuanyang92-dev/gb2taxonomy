@@ -175,6 +175,29 @@ def _mtgenome_min(config: MatchConfig) -> int | None:
     return parse_interval(config.get_gene_length_range("mtgenome"))[0]
 
 
+MITOGENOME_MIN_LEN = 10000  # bp; a mitochondrial DNA record this long is a mitogenome whatever its title says
+
+
+def title_independent_mtgenome(row: dict[str, Any]) -> dict[str, Any] | None:
+    """mtgenome result for a non-plant mitochondrial DNA record >= MITOGENOME_MIN_LEN bp, else None.
+
+    Irregular titles (a list of genes, no word "genome", e.g. OR637230) must not keep a whole mitogenome
+    as single genes. Plants are excluded: their mitochondrial fragments of 5-30 kb list several genes.
+    """
+    if "mitochondri" not in str(row.get("organelle", "")).lower():
+        return None
+    if str(row.get("MoleculeType", "")).lower().strip() != "dna":
+        return None
+    if clean_length(row.get("Length", "0")) < MITOGENOME_MIN_LEN:
+        return None
+    definition = clean_definition(row.get("Definition", ""))
+    group = _record_group(str(row.get("organelle", "")).lower().strip(), definition)
+    if group == "plastid" or "viridiplantae" in str(row.get("Taxonomy", "")).lower():
+        return None
+    note = f"mtgenome: mitochondrial record >= {MITOGENOME_MIN_LEN} bp (title-independent)"
+    return _build_result("mtgenome", "title_independent", [note])
+
+
 def first_round_match(row: dict[str, Any], config: MatchConfig) -> dict[str, Any]:
     definition = clean_definition(row.get("Definition", ""))
     organelle = str(row.get("organelle", "")).lower().strip()

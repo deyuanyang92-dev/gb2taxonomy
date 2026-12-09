@@ -21,47 +21,36 @@ g2t (GenBank to Taxonomy) 是一个生物信息学工具，用于将来自同一
 
 ## 安装
 
-### 方法 1: 使用现有环境 (推荐)
-
-如果你的环境已经有 pandas、biopython、openpyxl 和 pyyaml，可以直接安装（缺的会由 pip 自动补装）：
+需要 Python ≥ 3.9。在 gb2taxonomy 目录里运行一条命令，依赖由 pip 自动安装：
 
 ```bash
-pip install -e /path/to/gb2taxonomy
+cd gb2taxonomy                  # 例如 /mnt/p/gb2taxonomy
+pip install -e ".[report]"      # [report] 加装 matplotlib、plotly（g2t mitostats 画图和 HTML 报告用）；不需要就写 pip install -e .
+g2t                             # 列出全部命令和快速上手示例
 ```
 
-### 方法 2: 创建新环境
+想放在独立环境里，先建环境再运行上面的命令：`conda create -n g2t python=3.12 -y && conda activate g2t`。
+
+所有功能都从 `g2t` 进入：`g2t download …`、`g2t run …`、`g2t verify …`、`g2t mitostats …`。`g2t <命令> --help` 查看某个命令的选项。旧写法 `g2t-download`、`g2t-verify` 等照常可用，`g2t -i … -o …` 仍然等于 `g2t run -i … -o …`。选项一律用连字符写法（`--max-tasks`）；旧的下划线写法（`--max_tasks`）仍然接受。
+
+不需要 ete3。分类阶元（Class/Order/Family/Genus）按 TaxonID 从 NCBI Taxonomy 查询，并缓存在 `gb_metadata/taxonomy_cache.json`。
+
+用 `pip show g2t | grep Editable` 可以确认 `g2t` 运行的是哪个目录的代码。
+
+### 更新安装
+
+上面的 `pip install -e` 是可编辑安装：`g2t` 直接运行该目录里的代码，所以更新就是取新代码，再重装一次：
 
 ```bash
-# 使用 mamba (推荐)
-mamba create -n g2t python=3.10 -y
-mamba activate g2t
-pip install -e /path/to/gb2taxonomy
-
-# 或使用 conda
-conda create -n g2t python=3.10 -y
-conda activate g2t
-pip install -e /path/to/gb2taxonomy
-
-# 或使用 pip + venv
-python -m venv g2t_env
-source g2t_env/bin/activate  # Linux/Mac
-# g2t_env\Scripts\activate   # Windows
-pip install -e /path/to/gb2taxonomy
+cd /mnt/p/gb2taxonomy           # 换成你的 gb2taxonomy 目录（pip show g2t | grep Editable 显示的那个）
+git pull                        # 取 GitHub 上的新版本；本地有未提交的改动时 git 会拒绝，先 git stash
+pip install -e ".[report]"      # 重新登记命令和依赖
+g2t --version                   # 确认版本号
 ```
 
-### 方法 3: 仅安装依赖
+只拉代码不重装，已有命令也能用新代码；但新增的命令（如新的 `g2t-xxx`）、新依赖和版本号要重跑 `pip install -e` 才生效。不确定时就重跑，重跑不会出问题。
 
-```bash
-pip install pandas biopython openpyxl pyyaml
-```
-
-### 验证安装
-
-```bash
-g2t --help
-```
-
-如果缺少依赖，程序会自动提示安装方法。
+装在 conda 环境里的，先 `conda activate g2t` 再执行上面的命令。
 
 ---
 
@@ -88,19 +77,22 @@ g2t -i /path/to/files -o /path/to/output --resume
 
 ### Step 0: 下载 (download)
 
-按类群从 NCBI 下载 GenBank 记录。默认只下"标记基因"：排除 WGS contig、mRNA、TSA（转录组组装）contig、RefSeq（预测模型及 NC_ 等与 INSDC 重复的拷贝），大类群中这几类常占 95% 以上，对多基因表无用。
+按类群从 NCBI 下载 GenBank 记录。默认只下"标记基因"：排除 WGS contig、mRNA、TSA（转录组组装）contig、RefSeq 预测模型，大类群中这几类常占 95% 以上，对多基因表无用。RefSeq 的 NC_ 等与 INSDC 重复的拷贝默认保留（`--no-refseq` 可排除；`--include-refseq` 仍可用但不起作用），整理时它和来源记录放进同一标本行（见 `--refseq`）。
 
 ```bash
 g2t-download -t Priapulidae -o gb_out --dry-run                # 类群构成（WGS、mRNA、TSA 等）+ 各基因条数 + 检索式
 g2t-download -t Priapulidae -o gb_out                          # gb_out/markers/
 g2t-download -t Priapulidae -o gb_out --mito                   # 线粒体记录
-g2t-download -t Priapulidae -o gb_out --mitogenome             # 完整线粒体基因组 (≥10 kb, 无上限; 含 "genome assembly, organelle: mitochondrion")
+g2t-download -t Priapulidae -o gb_out --mitogenome             # 线粒体基因组：所有 ≥10 kb 的线粒体记录，完整或部分，不看标题措辞 (无上限; 含 "genome assembly, organelle: mitochondrion")
 g2t-download -t Priapulidae -o gb_out --gene COI,18S,28S       # 指定基因 (g2t/ncbi_genes.py)
 g2t-download -t Priapulidae -o gb_out --gene COI --minlen 500
 g2t-download -t Priapulidae -o gb_out --query 'Russia[Country]'
 g2t-download -t Priapulidae -o gb_out --include-tsa            # 标记基因 + TSA contig (默认以 NOT "tsa"[Keyword] 排除)
 g2t-download -t Priapulidae -o gb_out --all                    # 全部 (可能极大)
 ```
+
+**完整性审计（每次下载自动做）。** 按类群下载后，g2t 统计这个类群有多少记录没进本次选择（WGS、mRNA、TSA、RefSeq、>100 kb 核序列），并查找本应选中却漏掉的记录：`--mito`/`--mitogenome` 漏掉的 ≥10 kb 线粒体记录；标题写着线粒体、但 NCBI 没打 mitochondrion 过滤标记的记录（`--mito`）；按线粒体基因（`--gene COI` 等）下载时漏掉的线粒体基因组。发现可疑遗漏时打印 WARNING，并把登录号和原因写入 `<tag>/audit.tsv`，核对后用 `g2t-download -a <tag>/audit.tsv` 补下。计数写入 `manifest.json` 的 `audit`。额外约 6–8 次 NCBI 检索，`--no-audit` 可跳过。审计看不到 NCBI 归在别的类群下的记录（NCBI 与 WoRMS 归属可能不同），这类类群请按 NCBI 的名称或 taxid 下载。
+
 
 - 按 accession 列表分批下载（不依赖会过期的 WebEnv），失败自动重试。重跑同一命令即续传：每次都从 NCBI 重新取 accession 列表；批文件只有在恰好包含该批的 accession 时才复用（新增或撤回的记录会被补上或去掉）；上次运行多出的批文件会删除。
 - 每种选择存独立子目录，按选项命名（markers / mito / mitogenome / gene-COI_18S / incl-wgs / all-mito / `--query` 时为 custom-<检索式哈希> …，或 `--tag 名称`），附 `accessions.tsv` 与 `manifest.json`（检索式、日期、accession 列表校验值、是否完整）。为另一个检索式建的目录不会被复用（报错，请换 `--tag`）。`--dry-run` 不写任何文件。
@@ -147,7 +139,7 @@ g2t-classify -i final.csv -o /path/to/out
 
 Definition 同时写有 ITS 和 18S 或 28S 的跨区段 rRNA 记录（如 "small subunit ribosomal RNA gene and internal transcribed spacer 1"、"internal transcribed spacer 2 and large subunit ribosomal RNA gene"）得到它覆盖的每个类型，如 `gene_type` 为 `18s,its1-its2` 或 `28s,its1-its2`，`Assignment_reason` 注明 "multi-region rDNA"。完整的 18S–28S 记录仍为 `18-28s`。
 
-匹配到多个基因的线粒体记录，只有标题写明 genome（"mitochondrion, complete genome"、"mitochondrial genome" 等；单独的 "complete sequence" 不算）才归为 `mtgenome`，否则保留各基因并标记冲突。环状（circular）记录归为其细胞器的基因组（叶绿体 → `plastome`，否则 `mtgenome`）。植物（Viridiplantae 或叶绿体记录）第二轮匹配到其它细胞器的基因时丢弃（叶绿体 16S 不归入线粒体 `16s`，线粒体 rrn26 不归入 `28s`）；动物保留该基因并标记。
+匹配到多个基因的线粒体记录，只有标题写明 genome（"mitochondrion, complete genome"、"mitochondrial genome" 等；单独的 "complete sequence" 不算）才归为 `mtgenome`；长度 ≥ 10 kb 的线粒体记录（非植物）无论标题怎么写都归为 `mtgenome`（OR637230 的标题列了 15 个基因但没有 "genome"）；更短的记录保留各基因并标记冲突。环状（circular）记录归为其细胞器的基因组（叶绿体 → `plastome`，否则 `mtgenome`）。植物（Viridiplantae 或叶绿体记录）第二轮匹配到其它细胞器的基因时丢弃（叶绿体 16S 不归入线粒体 `16s`，线粒体 rrn26 不归入 `28s`）；动物保留该基因并标记。
 
 **输出文件**: `assigned_genes_types_all.csv`
 
@@ -199,10 +191,10 @@ g2t-voucher -i assigned_genes_types_all.csv -o /path/to/out
 一个凭证号可能是一个批次或一张标本台纸：同一凭证号下不同 isolate 测了同一基因（MCZ 70173 的 7 条 COI）时，每个 isolate 一行，`match_evidence` 注明 "one voucher, several individuals"。合并后的新名字取这些记录中出现最多的物种名。
 
 ```bash
-g2t-reconcile -i updated_species_voucher.csv -o /path/to/out [--min_confidence high]
+g2t-reconcile -i updated_species_voucher.csv -o /path/to/out [--min-confidence high]
 ```
 
-输出 `reconciled_species_voucher.csv`（新增 species_voucher_g2t / voucher_core / match_basis / match_confidence / match_evidence）与 `reconcile_report.csv`（每对候选的证据与判定）。完整流程中默认开启；`g2t --skip_reconcile` 关闭，`--reconcile_min_confidence high` 只按强证据合并。
+输出 `reconciled_species_voucher.csv`（新增 species_voucher_g2t / voucher_core / match_basis / match_confidence / match_evidence）与 `reconcile_report.csv`（每对候选的证据与判定）。完整流程中默认开启；`g2t --skip-reconcile` 关闭，`--reconcile-min-confidence high` 只按强证据合并。
 
 ---
 
@@ -227,7 +219,9 @@ g2t-organize -i updated_species_voucher.csv -o output.csv
 
 **输出文件**: `organized_species_voucher.csv`
 
-**按科（或目、属）拆分**：`g2t ... --split_by Family --drop_empty_gene_columns` 另在 `organized_genes/by_Family/` 下每科写一个矩阵（列与总矩阵相同），
+**RefSeq 拷贝（`--refseq {both,original,refseq}`，默认 both）**：RefSeq 记录（登录号含 `_`，如 NC_064058）的 COMMENT 写明它复制自哪条记录（"identical to KT726960" 或 "derived from X"），`g2t-extract` 把来源登录号写进 `refseq_source` 列。整理时，来源记录在表里的 RefSeq 行并入来源记录的标本行，同一标本不再数两次。`both` 两个 LocusID 都写（原始记录在前，RefSeq 在后）；`original` 丢弃 RefSeq 拷贝；`refseq` 丢弃来源记录。`refseq_copies` 列列出配对（`NC_x=SOURCE`）。旧参数 `--mtgenome-prefer-nc yes` 已弃用，等同 `--refseq refseq`。
+
+**按科（或目、属）拆分**：`g2t ... --split-by Family --drop-empty-gene-columns` 另在 `organized_genes/by_Family/` 下每科写一个矩阵（列与总矩阵相同），
 `_summary.csv` 列出每科的标本数、物种数、≥2 个基因的标本数和各基因标本数；没有科名的行放在 `unassigned_Family.csv`。
 
 ---
@@ -369,6 +363,11 @@ g2t-verify -i gb/markers --g2t out -o verify
 - **结论**：agree 一致；partly 部分一致（例如标题含 28S，但序列只有 ITS）；different 是别的 rRNA；no_hit 标题说是 rRNA，但没有模型命中；unverifiable 只有间隔区，无法定位；new 是 g2t 未归类的 rRNA。
 - **输出**：`verify.csv`；`regions/*.fa`，即按坐标切好的各区段序列。
 - **数据和评估**：见 [docs/evaluation/rdna-regions.md](docs/evaluation/rdna-regions.md)。
+- **蛋白检查现在覆盖所有记录**：已分型记录也核对（agree / conflict）；序列里命中 ≥4 个不同线粒体蛋白基因（或 ≥10 kb 且 ≥3 个）而没标 mtgenome 的记录列为 `mito_genome_suspect`（题名乱写的线粒体基因组）。Hesionidae 2,249 条约 6 秒。
+- **未归类记录的蛋白检查**（默认开启，`--no-protein` 关闭）：对 unmatched 和 filtered 记录做六框翻译（遗传密码取记录 CDS 的 /transl_table，否则质体用 11、脊椎动物用 2、其余用 5 即无脊椎动物线粒体密码；终止密码记为 X），用 24 个 Pfam 模型（内置 `data/marker_pfam.hmm.gz`）按各模型的 gathering 阈值检索。命中基因专一模型（COX1、COX2、COX3、Cytochrome_B、NADH_dehy、ATP-synt_A 等）的 unmatched 记录直接归类（verdict 为 new）；filtered 记录和只命中共享模型（Proton_antipo 对应 ND2/ND4/ND5、Histone、GTP_EFTU）的记录只列为候选，需人工核对。结果写入 `unlabeled_check.csv`。在 5 个科 3,839 条记录上实测：COI 1,667/1,667、ATP6 82/82、CYTB 58/58、COX3 9/9 检出，非蛋白记录 0 条误判；ND4/ND5 片段只能列为候选。详见 [docs/evaluation/completeness.md](docs/evaluation/completeness.md)。
+
+- **字典补充建议**（`--suggest-dict`）：把 verdict 为 new 的记录（序列证明了基因，但标题没被字典认出）的标题写法汇总，写入输出目录的 `dict_suggestions.csv`（全部，含 status、reason、n_records、in_dict、collides_with、accessions）和 `dict_suggestions.txt`（只含 status 为 add 的，每行 `gene: 写法1, 写法2`）。只是建议，必须人工确认；确认后 `g2t-classify --path-dict dict_suggestions.txt` 即可使用。status 为 check 的原因：标题无基因名、证据含多个基因、字典已有、与已归类的其他基因记录冲突、写法过泛。verdict 为 different 的不入选（那是提交者写错，不是新同义词）。`--no-protein` 时只有 rRNA 证据。
+  被 g2t 过滤掉的记录（如长度 < 150 bp）即使序列证明了基因，也只标 check，reason 写「filtered by g2t, not a dictionary gap」：它们不是字典漏的。
 
 ## 输出文件说明
 
@@ -433,18 +432,18 @@ gene_types:
 或使用外部词典：
 
 ```bash
-g2t-classify -i input.csv -o output --path_dict custom_dict.txt
+g2t-classify -i input.csv -o output --path-dict custom_dict.txt
 ```
 
-`--path_dict` 接受 `.txt`（每行一个基因：`new_gene: synonym 1, synonym 2`）、`.csv`（列 `gene,synonyms`，同义词用逗号分隔）或 `.py`（定义变量 `gene_dict`）；不接受 `.yaml`。其中的条目会加入内置词典。
+`--path-dict` 接受 `.txt`（每行一个基因：`new_gene: synonym 1, synonym 2`）、`.csv`（列 `gene,synonyms`，同义词用逗号分隔）或 `.py`（定义变量 `gene_dict`）；不接受 `.yaml`。其中的条目会加入内置词典。
 
-新基因类型还需列入 `g2t-classify --mtgenes_list` 或 `--ntgenes_list`（否则只在第二轮匹配，没有该基因自己的长度范围），并列入 `g2t-organize --gene_order`（否则矩阵中没有这一列）。`g2t` 流程命令不传递这些参数，因此需单独运行 Step 2 和 Step 4。
+新基因类型还需列入 `g2t-classify --mtgenes-list` 或 `--ntgenes-list`（否则只在第二轮匹配，没有该基因自己的长度范围），并列入 `g2t-organize --gene-order`（否则矩阵中没有这一列）。`g2t` 流程命令不传递这些参数，因此需单独运行 Step 2 和 Step 4。
 
 ### Q: 如何只运行部分步骤？
 
 ```bash
-g2t -i input -o output --skip_extract    # 跳过 Step 1
-g2t -i input -o output --skip_classify   # 跳过 Step 2
+g2t -i input -o output --skip-extract    # 跳过 Step 1
+g2t -i input -o output --skip-classify   # 跳过 Step 2
 ```
 
 ### Q: 提示缺少依赖怎么办？
@@ -475,12 +474,12 @@ pip install pandas biopython openpyxl pyyaml
 ## 不足与已知限制
 
 1. **基因类型按 DEFINITION 整条判定。** 跨区段的 rRNA 记录（如"18S … ITS1""ITS2 … 28S"）放入它覆盖的每一列（`18s,its1-its2`、`28s,its1-its2`）：同一登录号出现在两列，代表整条记录，而不是单独的区段。匹配到其他基因组合的记录得到全部匹配类型（如 `16s,coi`、`28s,h3`），并标记 `Conflict=True`（`Conflict_reason` 为 "Multiple candidates…"）；匹配到两个以上线粒体基因且长度 ≥3,000 bp 的记录，只有标题写明 genome 时才归为 `mtgenome`。详见 [BUGS.md](BUGS.md)。
-2. **不切分序列。** 线粒体基因组（`mtgenome`）的登录号会被复制到全部线粒体基因列（coi、16s、12s、cob、cox2、cox3、nd1–nd6、nd4l、atp6、atp8），叶绿体基因组（`plastome`）复制到全部叶绿体基因列，18S–ITS–28S 记录（`18-28s`）复制到 18s、28s、its1-its2，**不论该记录是否真的注释了这个基因**（如 FN689349 没有 12S 注释，仍出现在 12s 列）。可用 `g2t-organize --mtgenome_includes coi 16s` 限定列。不会切出各基因的序列；比对前需另行提取。
-3. **长度过滤。** 默认长度 150–50,000 bp 以外（以及缺长度、LocusID 重复）的记录在分类前被去掉。它们不会静默消失：逐条列在 `filtered_records.csv`（含原因），`record_status.csv` 给每条输入记录恰好一个状态。若要让它们也参与分类，三个范围都要放宽：`g2t-classify … --length_range2_all 1:1000000 --length2_mtgenes 1:1000000 --length2_ntgenes 1:1000000`。
+2. **不切分序列。** 线粒体基因组（`mtgenome`）的登录号会被复制到全部线粒体基因列（coi、16s、12s、cob、cox2、cox3、nd1–nd6、nd4l、atp6、atp8），叶绿体基因组（`plastome`）复制到全部叶绿体基因列，18S–ITS–28S 记录（`18-28s`）复制到 18s、28s、its1-its2，**不论该记录是否真的注释了这个基因**（如 FN689349 没有 12S 注释，仍出现在 12s 列）。可用 `g2t-organize --mtgenome-includes coi 16s` 限定列。不会切出各基因的序列；比对前需另行提取。
+3. **长度过滤。** 默认长度 150–50,000 bp 以外（以及缺长度、LocusID 重复）的记录在分类前被去掉。它们不会静默消失：逐条列在 `filtered_records.csv`（含原因），`record_status.csv` 给每条输入记录恰好一个状态。若要让它们也参与分类，三个范围都要放宽：`g2t-classify … --length-range2-all 1:1000000 --length2-mtgenes 1:1000000 --length2-ntgenes 1:1000000`。
 4. **只识别 41 类基因，按关键词匹配。** 其他位点（核蛋白编码基因、微卫星、Hox 基因等）进入 `unmatched_sequences.csv`，除非加入基因词典（见常见问题"如何添加自定义基因类型"）。DEFINITION 中的标本编号（`isolate CO2`、`voucher COI-12`）和英文单词 "its" 不参与匹配，并排除了几种形似的情况（16S rRNA methyltransferase、histone H3 lysine/demethylase、elongation factor-1 beta/gamma），但写法特殊时关键词匹配仍可能出错。
 5. **凭证号与元数据。** Step 3 把同一物种中凭证号字符串完全相同的记录直接合并，不做进一步检查；不同标本恰好同号时会被误并。Step 3b 还会合并同一属中以不同名称提交、编号完全相同（忽略大小写和标点，任一编号字段）的组（*Bathykurila* sp. / *Bathykurila* sp. AH-2023）；两组含同一基因时需采集日期或坐标相同；不同属的相同编号不合并，并在 `match_evidence` 中标注。Step 3b 依赖提交到 GenBank 的元数据：没有共同的论文、日期、坐标或采集人时，同一凭证号的不同写法不会合并（宁缺毋滥）；两组已含同一基因时，同一篇论文不够，该配对改为标注。只差批号或子样本尾号的编号（`CE438` / `CE438_2`），或编号两边的机构、采集人、样品编号不同（`USNM 123456` / `MCZ 123456`），视为不同标本。矩阵中的地点、日期等元数据逐列取该标本第一条有值的记录，因此可能来自不同记录；任一记录被标记冲突，`Conflict` 即为 True。
 6. **物种名按提交原样。** 不与 WoRMS、NCBI 异名等分类权威核对；错误鉴定或过时名称保持原样，除非在 Step 6 中校正。
-7. **下载。** 只查 NCBI nuccore（不含 BOLD、仅在 ENA 的数据、SRA）。`--gene` 按基因字段和标题关键词检索，写法特殊的记录可能漏检；按基因检索也会返回含该基因的线粒体基因组。
+7. **下载。** 只查 NCBI nuccore（不含 BOLD、仅在 ENA 的数据、SRA）。`--gene` 按基因字段和标题关键词检索，写法特殊的记录可能漏检；按线粒体基因检索时，所有 ≥10 kb 的线粒体基因组都会一并返回，不论其注释里是否写出该基因。每次下载都会做完整性审计，可疑遗漏列在 `audit.tsv`。
 8. **格式损坏的文件。** GenBank 文件中某条记录无法被 Biopython 解析时，该文件中其后的记录不会被读取；`extraction_report.json` 中该文件标为部分完成，并在警告中给出应有与实际解析的记录数。
 9. **校正（Step 6）。** B 只校正 A 中已有的标本。没有 GenBank 记录的标本列为"匹配不到"，不会加入 C。空单元格表示"不改"，因此不能通过 B 清空 A 中的值。列识别是根据列名和"像登录号的值"的启发式判断，请查看 *Column mapping* 表，识别错时用 `--map` 指定。B 中的值被视为正确：程序不会把 B 本身与文献或 WoRMS 核对。
 10. **代码状态。** v0.04 为早期版本，610 项单元测试在 Python 3.12、3.13 和 3.9 上通过（本地测试；3.9 上其中 3 项 Excel 测试需要 openpyxl）；`ruff` 与 `mypy` 无警告。

@@ -52,7 +52,6 @@ Outputs (in ``output_dir``):
 
 from __future__ import annotations
 
-import argparse
 import logging
 import math
 import re
@@ -62,6 +61,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from g2t._argparse import ArgumentParser
 from g2t.genes import VOUCHER_GENE_TOKENS
 from g2t.utils import StepResult, is_blank_value, read_table
 
@@ -742,11 +742,11 @@ def reconcile(
 
 
 def main(argv: list[str] | None = None) -> None:
-    p = argparse.ArgumentParser(description="Evidence-based merging of voucher variants (Step 3b)")
+    p = ArgumentParser(description="Evidence-based merging of voucher variants (Step 3b)")
     p.add_argument("-i", "--input", required=True, help="updated_species_voucher.csv from g2t-voucher")
-    p.add_argument("-o", "--output_dir", required=True, help="Output directory")
+    p.add_argument("-o", "--output-dir", required=True, help="Output directory")
     p.add_argument(
-        "--min_confidence",
+        "--min-confidence",
         choices=["high", "medium"],
         default="medium",
         help="high = merge only with strong evidence (shared paper/date/coordinates)",

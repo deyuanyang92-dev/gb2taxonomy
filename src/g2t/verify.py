@@ -63,6 +63,8 @@ from typing import Any
 
 import pandas as pd
 
+from g2t._argparse import ArgumentParser
+
 logger = logging.getLogger("g2t.verify")
 
 BARRNAP = "https://raw.githubusercontent.com/tseemann/barrnap/f843d17d39561eda7ce27cc43e3c6a8104aeb9ce/db/"  # tag 0.9
@@ -461,6 +463,8 @@ def verdict(g2t: list[str], seq: list[str], any_hit: bool) -> str:
             x |= {"18s", "28s", "its1-its2"}
             x.discard("18-28s")
     rg = g & (RRNA_TYPES | {"18s", "28s", "its1-its2"})
+    if "mtgenome" in g and not (g & {"12s", "16s", "18s", "28s", "its1-its2"}):
+        return "agree"  # a mitogenome holds 12S / 16S by definition
     if not rg:
         return "new" if s else ("agree" if not any_hit else "check")
     if not s:
@@ -518,6 +522,24 @@ def read_sequences(paths: Iterable[str | Path], keep: set[str] | None = None) ->
                 o = _ORGANISM.search(rec, 0, i)
                 yield m.group(1), o.group(1).strip() if o else "", s
 
+
+
+def read_codes(paths: Iterable[str | Path], keep: set[str] | None = None) -> dict[str, int]:
+    """accession.version -> translation table (protein_check.genetic_code) of GenBank records."""
+    from g2t._extract.files import open_genbank
+    from g2t.mitostats import _gb_files
+    from g2t.protein_check import genetic_code
+
+    out = {}
+    for f in _gb_files(paths):
+        with open_genbank(str(f)) as fh:
+            text = fh.read()
+        for rec in text.split("\n//"):
+            i = rec.find("\nORIGIN")
+            m = (_VERSION.search(rec, 0, i) or _ACCESSION.search(rec, 0, i)) if i >= 0 else None
+            if m and (keep is None or m.group(1).split(".")[0] in keep):
+                out[m.group(1)] = genetic_code(rec[:i])
+    return out
 
 
 def select(status: pd.DataFrame, all_records: bool = False) -> set[str]:
@@ -626,9 +648,11 @@ def merge_tiles(hits: list[Hit], tiled: set[str] | frozenset[str] = frozenset({"
 
 def verify(inputs: list[str], g2t_dir: str, out_dir: str, models: list[Path] | None = None,
            all_records: bool = False, cpus: int = 0, min_bp: int = 150, min_cover: float = 0.5,
-           cache: Path | None = None, cascade: bool = True) -> pd.DataFrame:
+           cache: Path | None = None, cascade: bool = True, protein: bool = True) -> pd.DataFrame:
     """``cache``: SQLite file of hits per sequence and model (None: no cache); ``cascade``: run the
-    models of g2t's region first, the rest only for records they do not explain."""
+    models of g2t's region first, the rest only for records they do not explain; ``protein``: also search
+    the records g2t could not type (unmatched, filtered) with protein models (g2t.protein_check), written
+    to unlabeled_check.csv; an unmatched record with a gene-specific hit gets verdict "new"."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     status = read_status(g2t_dir)
@@ -687,11 +711,41 @@ def verify(inputs: list[str], g2t_dir: str, out_dir: str, models: list[Path] | N
             fasta.setdefault(k, []).append(f">{a} {org} {k}:{x}-{y}\n{seg}\n")
     t = pd.DataFrame(rows, columns=["accession", "organism", "length", "g2t_status", "g2t_type", "sequence_type",
                                     "verdict", "regions", "strand"])
+    if protein:
+        all_seqs = {a: (o, s) for a, o, s in read_sequences(inputs, set(status["acc_base"]))}
+        t = _protein_step(t, recs, stat, gtype, out, cpus, inputs, all_seqs)
     t.to_csv(out / "verify.csv", index=False)
     rd = out / "regions"
     rd.mkdir(exist_ok=True)
     for k, lines in fasta.items():
         (rd / f"{k}.fa").write_text("".join(lines), encoding="utf-8")
+    return t
+
+
+def _protein_step(t: pd.DataFrame, recs: dict[str, tuple[str, str]], stat: dict[str, str],
+                  gtype: dict[str, str], out: Path, cpus: int, inputs: Iterable[str | Path] = (),
+                  recs_all: dict[str, tuple[str, str]] | None = None) -> pd.DataFrame:
+    from g2t import protein_check as pc
+
+    todo = recs_all if recs_all is not None else {
+        a: r for a, r in recs.items() if stat.get(a.split(".")[0]) != "assigned"}
+    try:
+        models = pc.load_models()
+    except Exception as e:  # noqa: BLE001 - a broken install must not stop the rRNA check
+        logger.warning("protein check skipped: %s: %s", type(e).__name__, e)
+        return t
+    keep = {a.split(".")[0] for a in todo}
+    p = pc.check(todo, stat, gtype, models, cpus, read_codes(inputs, keep) if todo else None)
+    p.to_csv(out / "unlabeled_check.csv", index=False)
+    logger.info("%s; details: unlabeled_check.csv", pc.describe(p))
+    new = dict(zip(p.loc[p["action"] == "assign", "accession"], p.loc[p["action"] == "assign", "protein_type"]))
+    if new:
+        t = t.copy()
+        for i, a in enumerate(t["accession"]):
+            if a in new:
+                seq = [x for x in str(t.at[i, "sequence_type"] or "").split(",") if x]
+                t.at[i, "sequence_type"] = ",".join(seq + [x for x in new[a].split(",") if x not in seq])
+                t.at[i, "verdict"] = "new"
     return t
 
 
@@ -803,7 +857,17 @@ def pipeline_step(inputs: list[str], out_root: str | Path, cpus: int = 0) -> lis
     return [f"Step 2b: rRNA types checked against the sequence: {len(t)} records "
             + ", ".join(f"{k} {n}" for k, n in counts.items())
             + f"; gene type changed for {st['changed']} (no type left {st['removed']}), {st['added']} unmatched"
-            " records added; details: verified_rrna/verify.csv"]
+            " records added; details: verified_rrna/verify.csv"] + _protein_line(root / "verified_rrna")
+
+
+def _protein_line(out: Path) -> list[str]:
+    from g2t import protein_check as pc
+
+    f = out / "unlabeled_check.csv"
+    if not f.exists():
+        return []
+    return [f"Step 2b: {pc.describe(pd.read_csv(f, dtype=str, keep_default_na=False))}; "
+            "details: verified_rrna/unlabeled_check.csv (candidates need a manual check)"]
 
 
 def describe(t: pd.DataFrame) -> list[str]:
@@ -817,7 +881,7 @@ def describe(t: pd.DataFrame) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="g2t-verify", description=__doc__.split("\n\n")[0],
+    p = ArgumentParser(prog="g2t-verify", description=__doc__.split("\n\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog="examples:\n  g2t-verify -i gb/markers --g2t out -o verify\n"
                                        "  g2t-verify -i gb/markers --g2t out -o verify --models my_rrna.hmm")
@@ -831,19 +895,35 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--cpu", type=int, default=0, help="threads (default: all cores)")
     p.add_argument("--no-cache", action="store_true",
                    help=f"do not reuse or store hits (default cache: {hit_cache_path()})")
+    p.add_argument("--no-protein", action="store_true",
+                   help="skip the protein check of untyped records (six-frame Pfam search, unlabeled_check.csv)")
     p.add_argument("--all-models", action="store_true",
                    help="run every model on every record (default: g2t's region first, others if needed)")
+    p.add_argument("--suggest-dict", action="store_true",
+                   help="write dict_suggestions.csv and .txt to the output folder: gene wordings of titles the "
+                        "dictionary missed but the sequence proves (verdict new). Suggestions only, check them "
+                        "before g2t-classify --path-dict")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     import time
 
     t0 = time.monotonic()
     t = verify(a.input, a.g2t, a.output, [Path(m) for m in a.models] if a.models else None, a.all, a.cpu,
-               a.min_bp, a.min_cover, cache=None if a.no_cache else hit_cache_path(), cascade=not a.all_models)
+               a.min_bp, a.min_cover, cache=None if a.no_cache else hit_cache_path(), cascade=not a.all_models,
+               protein=not a.no_protein)
     print(f"time: {time.monotonic() - t0:.1f} s")
     for line in describe(t):
         print(line)
-    print(f"output: {a.output}/verify.csv, {a.output}/regions/*.fa")
+    print(f"output: {a.output}/verify.csv, {a.output}/regions/*.fa"
+          + ("" if a.no_protein else f", {a.output}/unlabeled_check.csv"))
+    if a.suggest_dict:
+        from g2t.dictsuggest import suggest, write_suggestions
+
+        sg = suggest(t, a.g2t)
+        csv, txt = write_suggestions(sg, a.output)
+        n_add = int((sg["status"] == "add").sum()) if len(sg) else 0
+        print(f"dictionary suggestions: {csv}" + (f", {txt}" if txt else " (no addable entries, no .txt)")
+              + f"; add {n_add}, check {len(sg) - n_add}")
     return 0
 
 

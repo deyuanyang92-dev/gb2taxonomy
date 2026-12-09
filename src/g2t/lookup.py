@@ -17,6 +17,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from g2t._argparse import ArgumentParser
+
 SCHEMA_VERSION = 1
 
 _SCHEMA = """
@@ -479,7 +481,7 @@ def _report_fetch(rep) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    ap = argparse.ArgumentParser(
+    ap = ArgumentParser(
         prog="g2t-lookup",
         description="Look up everything stored for a GenBank accession.\n"
         "  g2t-lookup ingest DIR [--force]   load a g2t result directory\n"

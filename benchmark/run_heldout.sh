@@ -23,8 +23,8 @@ run() {
   [ "${OFFLINE:-0}" = 1 ] || timed "$name" download g2t-download -t "$taxon" -o "$work/gb_$name" -q ${extra:+--query "$extra"} --tag bg
   local in="$work/gb_$name/bg"
   timed "$name" g2t g2t -i "$in" -o "$work/out_$name" --stream --quiet
-  timed "$name" g2t_exact g2t -i "$in" -o "$work/out_${name}_exact" --stream --quiet --skip_reconcile
-  timed "$name" g2t_high g2t -i "$in" -o "$work/out_${name}_high" --stream --quiet --reconcile_min_confidence high
+  timed "$name" g2t_exact g2t -i "$in" -o "$work/out_${name}_exact" --stream --quiet --skip-reconcile
+  timed "$name" g2t_high g2t -i "$in" -o "$work/out_${name}_high" --stream --quiet --reconcile-min-confidence high
 }
 run fionidae Cladobranchia
 run nipponacmea Lottiidae "all[filter] NOT txid225164[Organism]"

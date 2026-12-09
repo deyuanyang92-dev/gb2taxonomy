@@ -62,7 +62,9 @@ class _Ev:
     """Evidence collected for one (accession, gene): method names, reasons, and the families saying far / near."""
 
     def __init__(self, strict: bool):
-        self.strict, self.layers, self.reasons = strict, [], []
+        self.strict = strict
+        self.layers: list[str] = []
+        self.reasons: list[str] = []
         self.far_f: set[str] = set()
         self.near_f: set[str] = set()
         self.dest: dict[str, set[str]] = {}  # evidence family -> genera the record is said to belong to
@@ -99,7 +101,7 @@ def _flag_why(v: str, reasons: list[str], rec: dict | None, taxon: str, ran: tup
             break
     for r in bl:
         if _true(r.get("ds_family_conflict")):
-            why.append(f"数据集内最近的序列（{r.get('ds_best_organism')}，{float(r.get('ds_best_pident')):.0f}%）"
+            why.append(f"数据集内最近的序列（{r.get('ds_best_organism')}，{float(r.get('ds_best_pident') or 0):.0f}%）"
                        f"属于 {r.get('ds_family')}，与声明的科不同，需人工看")
             break
     for r in bl:
@@ -108,7 +110,8 @@ def _flag_why(v: str, reasons: list[str], rec: dict | None, taxon: str, ran: tup
         if bp is None or pd.isna(bp) or float(bp) < 85.0:
             continue  # a ~78% hit to unrelated phyla is noise (no close reference), not evidence
         if lt == "mixed" or lr == "phylum":
-            why.append(f"BLAST 近缘命中的 LCA 只到{'门以上（mixed）' if lt == 'mixed' else '门 ' + lt}（blast_lca），需人工看")
+            rank = "门以上（mixed）" if lt == "mixed" else "门 " + lt
+            why.append(f"BLAST 近缘命中的 LCA 只到{rank}（blast_lca），需人工看")
             break
     if why:
         return "CHECK", " | ".join(why)

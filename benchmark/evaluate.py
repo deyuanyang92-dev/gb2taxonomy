@@ -17,7 +17,7 @@ Linking methods compared on the same records:
                 FASTA title of each record: same species name + same voucher/isolate/strain code from the
                 DEFINITION line (its "vouchered" mode); records without a code stay unlinked
                 (needs --supercrunch path/to/Parse_Loci.py)
-    g2t_exact   g2t matrix built with --skip_reconcile
+    g2t_exact   g2t matrix built with --skip-reconcile
     g2t         g2t matrix (default: voucher variants reconciled)
 
 Usage:
@@ -329,8 +329,8 @@ def main() -> None:
     ap.add_argument("--gold", required=True)
     ap.add_argument("--dataset", required=True)
     ap.add_argument("--run", required=True, help="g2t output directory (default settings)")
-    ap.add_argument("--run-exact", help="g2t output directory built with --skip_reconcile")
-    ap.add_argument("--run-high", help="g2t output directory built with --reconcile_min_confidence high")
+    ap.add_argument("--run-exact", help="g2t output directory built with --skip-reconcile")
+    ap.add_argument("--run-high", help="g2t output directory built with --reconcile-min-confidence high")
     ap.add_argument(
         "--all-accessions",
         action="store_true",

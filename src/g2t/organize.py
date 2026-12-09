@@ -21,6 +21,7 @@ from typing import Any
 
 import pandas as pd
 
+from g2t._argparse import ArgumentParser, hyphenate
 from g2t.genes import GENE_ORDER, GENOME_TYPES, MITO_TYPES, PLASTID_TYPES
 from g2t.utils import StepResult, read_table
 
@@ -86,7 +87,10 @@ class OrganizeConfig:
     # voucher_standardized / voucher_as_submitted / voucher_note after the organism column
     voucher_columns: bool = True
 
-    mtgenome_prefer_nc: bool = False
+    mtgenome_prefer_nc: bool = False  # deprecated: same as refseq="refseq"
+    # RefSeq copy (NC_) of a record that is in the table: "both" keeps both LocusIDs (original first),
+    # "original" drops the RefSeq copy, "refseq" drops the source record
+    refseq: str = "both"
     organize_18_28s: bool = True
     organize_mtgenome: bool = True
     organize_plastome: bool = True
@@ -141,6 +145,56 @@ def normalize_gene_name(gene: str) -> str:
     return gene.rstrip("#?")
 
 
+def _is_refseq(locusid: str) -> bool:
+    return "_" in str(locusid).split(".")[0]
+
+
+def _base(acc: object) -> str:
+    return str(acc).strip().split(".")[0].upper()
+
+
+def apply_refseq(df: pd.DataFrame, config: OrganizeConfig) -> pd.DataFrame:
+    """Pair RefSeq records with their source record (column refseq_source, read from the COMMENT by extract).
+
+    A RefSeq row whose source is in the table takes the source's group value, so both land in one specimen
+    row (otherwise the specimen is counted twice). Then config.refseq decides: "both" keeps both,
+    "original" drops the RefSeq rows that have their source present, "refseq" drops the source rows.
+    Adds column refseq_copies ("NC_x=SOURCE") on the rows of the pair. Returns the table (new object)."""
+    mode = "refseq" if config.mtgenome_prefer_nc and config.refseq == "both" else config.refseq
+    df = df.copy()
+    df["refseq_copies"] = ""
+    if "refseq_source" not in df.columns:
+        return df
+    row_of: dict[str, int] = {}  # base accession -> row position of the first non-RefSeq record
+    for i, lid in enumerate(df["LocusID"].tolist()):
+        if not pd.isna(lid) and not _is_refseq(str(lid)):
+            row_of.setdefault(_base(lid), i)
+    keys = df[config.group_column].tolist()
+    lids = df["LocusID"].tolist()
+    pairs: dict[int, list[str]] = {}
+    drop: set[int] = set()
+    for i, (lid, srcs) in enumerate(zip(lids, df["refseq_source"].tolist())):
+        if pd.isna(lid) or not _is_refseq(str(lid)) or pd.isna(srcs) or not str(srcs).strip():
+            continue
+        found = [s for s in (x.strip().upper() for x in str(srcs).split(";")) if s in row_of]
+        if not found:
+            continue
+        keys[i] = keys[row_of[found[0]]]
+        for s in found:
+            pairs.setdefault(i, []).append(f"{str(lid).strip()}={s}")
+            pairs.setdefault(row_of[s], []).append(f"{str(lid).strip()}={s}")
+            drop.add(row_of[s] if mode == "refseq" else i)
+    if mode == "both":
+        drop = set()
+    df[config.group_column] = keys
+    for i, p in pairs.items():
+        df.iloc[i, df.columns.get_loc("refseq_copies")] = ";".join(dict.fromkeys(p))
+    if drop:
+        logger.info(f"--refseq {mode}: dropped {len(drop)} record(s) that have a RefSeq/source counterpart")
+        df = df.drop(df.index[sorted(drop)])
+    return df
+
+
 def collect_locusids_per_gene(group: pd.DataFrame, config: OrganizeConfig) -> dict[str, str]:
     gene_order = config.gene_order
     gene_ids: dict[str, list[str]] = {g: [] for g in gene_order}
@@ -161,10 +215,11 @@ def collect_locusids_per_gene(group: pd.DataFrame, config: OrganizeConfig) -> di
     for gene in gene_order:
         gene_ids[gene] = list(dict.fromkeys(gene_ids[gene]))
 
-    if config.mtgenome_prefer_nc and len(gene_ids.get("mtgenome", [])) > 1:
-        nc_ids = [lid for lid in gene_ids["mtgenome"] if lid.upper().startswith("NC_")]
-        if nc_ids:
-            gene_ids["mtgenome"] = nc_ids
+    # RefSeq (NC_) first-in-order is not wanted: the original record comes first, its RefSeq copy after it
+    for gene in gene_order:
+        ids = gene_ids[gene]
+        if any(i.upper().startswith(("NC_", "NG_", "NR_")) for i in ids):
+            gene_ids[gene] = [i for i in ids if not _is_refseq(i)] + [i for i in ids if _is_refseq(i)]
 
     if config.organize_18_28s:
         _propagate_locusids(gene_ids, "18-28s", config.gene_includes.get("18-28s", []))
@@ -177,7 +232,7 @@ def collect_locusids_per_gene(group: pd.DataFrame, config: OrganizeConfig) -> di
 
 
 def _mtgenome_children(config: OrganizeConfig) -> list[str]:
-    """Columns that receive mtgenome LocusIDs: ``gene_includes["mtgenome"]`` (``--mtgenome_includes``),
+    """Columns that receive mtgenome LocusIDs: ``gene_includes["mtgenome"]`` (``--mtgenome-includes``),
     by default every mitochondrial gene type."""
     given = config.gene_includes.get("mtgenome")
     return config.get_mito_genes() if given is None else list(given)
@@ -396,6 +451,13 @@ def voucher_summary(group: pd.DataFrame) -> dict[str, str]:
     return {"voucher_standardized": canon, "voucher_as_submitted": "; ".join(submitted), "voucher_note": note}
 
 
+def _joined_refseq_copies(group: pd.DataFrame) -> str:
+    if "refseq_copies" not in group.columns:
+        return ""
+    vals = [p for v in group["refseq_copies"].dropna().astype(str) for p in v.split(";") if p.strip()]
+    return ";".join(dict.fromkeys(vals))
+
+
 def process_group(group: pd.DataFrame, config: OrganizeConfig) -> dict[str, Any]:
     out: dict[str, Any] = {}
 
@@ -418,6 +480,7 @@ def process_group(group: pd.DataFrame, config: OrganizeConfig) -> dict[str, Any]
     gene_locusids = collect_locusids_per_gene(group, config)
     for gene in config.gene_order:
         out[gene] = gene_locusids.get(gene, "")
+    out["refseq_copies"] = _joined_refseq_copies(group)
 
     columns_to_process = list(config.meta_columns)
     if config.metadata_mode == "all":
@@ -461,6 +524,7 @@ def build_header(config: OrganizeConfig, sample_row: dict[str, Any]) -> list[str
     if config.voucher_columns:
         header.extend(VOUCHER_COLUMNS)
     header.extend(config.gene_order)
+    header.append("refseq_copies")
 
     if config.metadata_mode == "all":
         exclude = set(header)
@@ -519,7 +583,7 @@ def organize(input_file: str, output_file: str, config: OrganizeConfig | None = 
         detail = ", ".join(f"{g}={n}" for g, n in sorted(unlisted.items()))
         logger.warning(
             f"Gene types not in gene_order were dropped from the gene columns (records per gene type): {detail}. "
-            f"Add them to gene_order (--gene_order) to keep them."
+            f"Add them to gene_order (--gene-order) to keep them."
         )
 
     keys = df[config.group_column].tolist()
@@ -535,6 +599,7 @@ def organize(input_file: str, output_file: str, config: OrganizeConfig | None = 
             keys[i] = f"UNKNOWN_{lid}" if lid else f"UNKNOWN_row{i + 1}"
         df[config.group_column] = keys
 
+    df = apply_refseq(df, config)
     groups = df.groupby(config.group_column, sort=True)
     logger.info(f"Total groups: {groups.ngroups}")
 
@@ -581,7 +646,7 @@ def organize(input_file: str, output_file: str, config: OrganizeConfig | None = 
 def write_split(out_df: pd.DataFrame, split_dir: str, column: str, gene_order: list[str]) -> None:
     """One CSV per value of ``column`` plus ``_summary.csv`` (specimens, species, specimens per gene)."""
     if column not in out_df.columns:
-        logger.warning(f"--split_by: no column '{column}' in the matrix; not split")
+        logger.warning(f"--split-by: no column '{column}' in the matrix; not split")
         return
     os.makedirs(split_dir, exist_ok=True)
     genes = [g for g in gene_order if g in out_df.columns]
@@ -600,7 +665,7 @@ def write_split(out_df: pd.DataFrame, split_dir: str, column: str, gene_order: l
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(
+    parser = ArgumentParser(
         description="Species-Gene Organizer: group gene assignments by species",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -609,91 +674,98 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("-o", "--output", default="organized_species_voucher.csv", help="Output filename")
 
     parser.add_argument(
-        "--group_column",
-        "--which_column_as_species_voucher",
+        "--group-column",
+        "--which-column-as-species-voucher",
         default="species_voucher_new",
         help="Column to group rows by",
     )
     parser.add_argument(
-        "--first_column_name",
-        "--first_row_name",
+        "--first-column-name",
+        "--first-row-name",
         default="species_voucher_new",
         help="Name for the first column in output",
     )
     parser.add_argument(
-        "--second_column_name", "--second_row_name", default="organism", help="Name for the second column in output"
+        "--second-column-name", "--second-row-name", default="organism", help="Name for the second column in output"
     )
 
     parser.add_argument(
-        "--gene_order",
-        "--rank_genes_order_in_rows",
+        "--gene-order",
+        "--rank-genes-order-in-rows",
         nargs="+",
         default=OrganizeConfig().gene_order,
         help="Gene types to include as columns, in order",
     )
 
     parser.add_argument(
-        "--metadata_mode",
-        "--write_metadata_mode",
+        "--metadata-mode",
+        "--write-metadata-mode",
         choices=["first_nonempty", "casual", "advanced", "per_gene", "all"],
         default="first_nonempty",
         help="How to aggregate metadata across rows",
     )
 
     # Hidden backward-compatible aliases (legacy yes/no flags)
-    parser.add_argument("--write_metadata_first_nonempty", choices=["yes", "no"], default=None, help=argparse.SUPPRESS)
-    parser.add_argument("--write_metadata_advanced", choices=["yes", "no"], default=None, help=argparse.SUPPRESS)
-    parser.add_argument("--if_organize_all", choices=["yes", "no"], default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--write-metadata-first-nonempty", choices=["yes", "no"], default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--write-metadata-advanced", choices=["yes", "no"], default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--if-organize-all", choices=["yes", "no"], default=None, help=argparse.SUPPRESS)
 
     parser.add_argument(
-        "--metadata_columns",
-        "--mustbe_meta_data_list",
+        "--metadata-columns",
+        "--mustbe-meta-data-list",
         nargs="+",
         default=OrganizeConfig().meta_columns,
         help="Metadata columns to include in output (default: OrganizeConfig.meta_columns)",
     )
     parser.add_argument(
-        "--extra_columns",
-        "--extra_information_write_in",
+        "--extra-columns",
+        "--extra-information-write-in",
         nargs="*",
         default=[],
         help="Additional columns to append to output",
     )
 
     parser.add_argument(
-        "--mtgenome_prefer_nc",
-        "--mtgenome_dupli_write_nc",
-        choices=["yes", "no"],
-        default="no",
-        help="Prefer NC_ accessions when mtgenome has duplicates",
+        "--refseq",
+        choices=["both", "original", "refseq"],
+        default="both",
+        help="RefSeq (NC_) copy and its source record: both = keep both LocusIDs in the specimen row (default), "
+        "original = drop the RefSeq copy, refseq = drop the source record",
     )
     parser.add_argument(
-        "--drop_empty_gene_columns",
+        "--mtgenome-prefer-nc",
+        "--mtgenome-dupli-write-nc",
+        choices=["yes", "no"],
+        default="no",
+        help="deprecated: use --refseq refseq",
+    )
+    parser.add_argument(
+        "--drop-empty-gene-columns",
         action="store_true",
         help="leave out gene columns that are empty in every row (default: all gene columns, fixed layout)",
     )
     parser.add_argument(
-        "--split_by",
+        "--split-by",
         default="",
         metavar="COLUMN",
         help="Also write one matrix per value of COLUMN (e.g. Family, Order) into by_<COLUMN>/ with _summary.csv",
     )
     parser.add_argument(
-        "--organize_18_28s_separately",
-        "--if_organize_18_28s_into_seprate",
+        "--organize-18-28s-separately",
+        "--if-organize-18-28s-into-seprate",
         choices=["yes", "no"],
         default="yes",
         help="Propagate 18-28s LocusIDs to sub-gene columns",
     )
     parser.add_argument(
-        "--organize_mtgenome_separately",
-        "--if_organize_mtgenomes_into_sep",
+        "--organize-mtgenome-separately",
+        "--if-organize-mtgenomes-into-sep",
         choices=["yes", "no"],
         default="yes",
         help="Propagate mtgenome LocusIDs to sub-gene columns",
     )
     parser.add_argument(
-        "--mtgenome_includes",
+        "--mtgenome-includes",
         nargs="*",
         default=None,
         help="Gene columns that receive the accession of a mitogenome (default: every mitochondrial gene column)",
@@ -702,18 +774,20 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     _DEPRECATED_FLAGS = {
-        "--which_column_as_species_voucher": "--group_column",
-        "--first_row_name": "--first_column_name",
-        "--second_row_name": "--second_column_name",
-        "--rank_genes_order_in_rows": "--gene_order",
-        "--write_metadata_mode": "--metadata_mode",
-        "--mustbe_meta_data_list": "--metadata_columns",
-        "--extra_information_write_in": "--extra_columns",
-        "--mtgenome_dupli_write_nc": "--mtgenome_prefer_nc",
-        "--if_organize_18_28s_into_seprate": "--organize_18_28s_separately",
-        "--if_organize_mtgenomes_into_sep": "--organize_mtgenome_separately",
+        "--which-column-as-species-voucher": "--group-column",
+        "--first-row-name": "--first-column-name",
+        "--second-row-name": "--second-column-name",
+        "--rank-genes-order-in-rows": "--gene-order",
+        "--write-metadata-mode": "--metadata-mode",
+        "--mustbe-meta-data-list": "--metadata-columns",
+        "--extra-information-write-in": "--extra-columns",
+        "--mtgenome-dupli-write-nc": "--mtgenome-prefer-nc",
+        "--if-organize-18-28s-into-seprate": "--organize-18-28s-separately",
+        "--if-organize-mtgenomes-into-sep": "--organize-mtgenome-separately",
     }
-    check_argv = argv if argv else sys.argv
+    if args.mtgenome_prefer_nc.lower() == "yes":
+        logger.warning("--mtgenome-prefer-nc yes is deprecated; use --refseq refseq")
+    check_argv = {hyphenate(a.split("=", 1)[0]) for a in (argv if argv else sys.argv)}
     for old, new in _DEPRECATED_FLAGS.items():
         if old in check_argv:
             warnings.warn(f"{old} is deprecated, use {new} instead", DeprecationWarning, stacklevel=2)
@@ -743,6 +817,7 @@ def main(argv: list[str] | None = None) -> None:
         meta_columns=args.metadata_columns,
         extra_columns=args.extra_columns or [],
         mtgenome_prefer_nc=(args.mtgenome_prefer_nc.lower() == "yes"),
+        refseq=args.refseq,
         organize_18_28s=(args.organize_18_28s_separately.lower() == "yes"),
         organize_mtgenome=(args.organize_mtgenome_separately.lower() == "yes"),
         gene_includes=gene_includes,

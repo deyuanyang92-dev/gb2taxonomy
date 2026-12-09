@@ -69,10 +69,10 @@ def fetch_meta(accs: Iterable[str], chunk: int = CHUNK) -> tuple[dict[str, dict[
         failed_bare.update(bad)
     for a in todo:
         b = bare_of[a]
-        r = by_bare.get(b)
+        row = by_bare.get(b)
         ver = a.partition(".")[2]
-        if r is not None and (not ver or r.get("sequence_version", "") in ("", ver)):
-            rows[a], status[a] = r, "ok"
+        if row is not None and (not ver or row.get("sequence_version", "") in ("", ver)):
+            rows[a], status[a] = row, "ok"
         elif b in failed_bare:
             status[a] = "failed"
         else:

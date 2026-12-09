@@ -24,6 +24,7 @@ import warnings
 
 import pandas as pd
 
+from g2t._argparse import ArgumentParser, hyphenate
 from g2t._classify import tables as _tables
 from g2t._classify.config import (  # noqa: F401 - re-exported
     MatchConfig,
@@ -297,7 +298,7 @@ def classify(
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(
+    parser = ArgumentParser(
         description="Gene Type Classifier: GenBank metadata -> gene_type labels",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
@@ -306,101 +307,101 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("-o", "--output", default="assign_genes_type", help="Output directory")
 
     parser.add_argument(
-        "--prematch_output_file_name", default="assigned_genes_type.csv", help="Round-1 assignments (file name in -o)"
+        "--prematch-output-file-name", default="assigned_genes_type.csv", help="Round-1 assignments (file name in -o)"
     )
     parser.add_argument(
-        "--multip_matched_genestype", default="multiple_matched.csv", help="Records matching several gene types"
+        "--multip-matched-genestype", default="multiple_matched.csv", help="Records matching several gene types"
     )
     parser.add_argument(
-        "--unmatched_sequences", default="unmatched_sequences.csv", help="Records matching no gene type"
+        "--unmatched-sequences", default="unmatched_sequences.csv", help="Records matching no gene type"
     )
     parser.add_argument(
-        "--conflicted_sequences", default="conflicted_genes.csv", help="Records whose title contradicts the gene type"
+        "--conflicted-sequences", default="conflicted_genes.csv", help="Records whose title contradicts the gene type"
     )
 
     parser.add_argument(
-        "--if_remove_matched_sequences",
+        "--if-remove-matched-sequences",
         "-ifrms",
         default="no",
         help="yes: stop at the first matching gene type (one gene per record)",
     )
 
-    parser.add_argument("--length_range2_mtgenome", default="3000:500000", help="Length window (bp) of mitogenomes")
-    parser.add_argument("--length_range2_plastome", default="20000:300000", help="Length window (bp) of plastomes")
+    parser.add_argument("--length-range2-mtgenome", default="3000:500000", help="Length window (bp) of mitogenomes")
+    parser.add_argument("--length-range2-plastome", default="20000:300000", help="Length window (bp) of plastomes")
     parser.add_argument(
-        "--length_range2_18_28s", default="5000:15000", help="Length window (bp) of whole 18S-ITS-28S records"
+        "--length-range2-18-28s", default="5000:15000", help="Length window (bp) of whole 18S-ITS-28S records"
     )
-    parser.add_argument("--length_range2_coi", default="none", help="Length window (bp) of coi; none = no limit")
-    parser.add_argument("--length_range2_its", default="none", help="Length window (bp) of its; none = no limit")
-    parser.add_argument("--length_range2_cob", default="none", help="Length window (bp) of cob; none = no limit")
-    parser.add_argument("--length_range2_12s", default="none", help="Length window (bp) of 12s; none = no limit")
-    parser.add_argument("--length_range2_16s", default="none", help="Length window (bp) of 16s; none = no limit")
-    parser.add_argument("--length_range2_18s", default="none", help="Length window (bp) of 18s; none = no limit")
-    parser.add_argument("--length_range2_28s", default="none", help="Length window (bp) of 28s; none = no limit")
-    parser.add_argument("--length_range2_h3", default="none", help="Length window (bp) of h3; none = no limit")
+    parser.add_argument("--length-range2-coi", default="none", help="Length window (bp) of coi; none = no limit")
+    parser.add_argument("--length-range2-its", default="none", help="Length window (bp) of its; none = no limit")
+    parser.add_argument("--length-range2-cob", default="none", help="Length window (bp) of cob; none = no limit")
+    parser.add_argument("--length-range2-12s", default="none", help="Length window (bp) of 12s; none = no limit")
+    parser.add_argument("--length-range2-16s", default="none", help="Length window (bp) of 16s; none = no limit")
+    parser.add_argument("--length-range2-18s", default="none", help="Length window (bp) of 18s; none = no limit")
+    parser.add_argument("--length-range2-28s", default="none", help="Length window (bp) of 28s; none = no limit")
+    parser.add_argument("--length-range2-h3", default="none", help="Length window (bp) of h3; none = no limit")
 
-    parser.add_argument("--gene_length_range", nargs="*", default=None, help="Per-gene length ranges: gene=lower:upper")
+    parser.add_argument("--gene-length-range", nargs="*", default=None, help="Per-gene length ranges: gene=lower:upper")
 
     parser.add_argument(
-        "--length2_mtgenes", default="150:50000", help="Length (bp) a record needs to be typed as a mitochondrial gene"
+        "--length2-mtgenes", default="150:50000", help="Length (bp) a record needs to be typed as a mitochondrial gene"
     )
     parser.add_argument(
-        "--length2_ntgenes", default="150:50000", help="Length (bp) a record needs to be typed as a nuclear gene"
+        "--length2-ntgenes", default="150:50000", help="Length (bp) a record needs to be typed as a nuclear gene"
     )
     parser.add_argument(
-        "--length2_cpgenes", default="150:300000", help="Length (bp) a record needs to be typed as a plastid gene"
+        "--length2-cpgenes", default="150:300000", help="Length (bp) a record needs to be typed as a plastid gene"
     )
     parser.add_argument(
-        "--length_range2_all",
+        "--length-range2-all",
         default="150:50000",
-        help="Global length filter of round 1 (plastid records use --length2_cpgenes); others are listed as filtered",
+        help="Global length filter of round 1 (plastid records use --length2-cpgenes); others are listed as filtered",
     )
     parser.add_argument("--length", default="all", help="Extra length filter, e.g. 300:2000 (all = none)")
     parser.add_argument("--organelle", default="all", help="Keep only this /organelle value, e.g. mitochondrion")
     parser.add_argument("--moleculetype", default="all", help="Keep only this LOCUS molecule type, e.g. DNA")
-    parser.add_argument("--mol_type", default="all", help="Keep only these /mol_type values (comma-separated)")
+    parser.add_argument("--mol-type", default="all", help="Keep only these /mol_type values (comma-separated)")
 
     parser.add_argument(
-        "--mtgenes_list",
+        "--mtgenes-list",
         default=",".join(MITO_TYPES),
         help="Mitochondrial gene types searched",
     )
-    parser.add_argument("--ntgenes_list", default=",".join(NUCLEAR_TYPES), help="Nuclear gene types searched")
+    parser.add_argument("--ntgenes-list", default=",".join(NUCLEAR_TYPES), help="Nuclear gene types searched")
     parser.add_argument(
-        "--cpgenes_list",
+        "--cpgenes-list",
         default=",".join(PLASTID_TYPES),
         help="Plastid gene types searched",
     )
-    parser.add_argument("--path_dict", default=None, help="External gene dictionary file")
+    parser.add_argument("--path-dict", default=None, help="External gene dictionary file")
 
-    # "--which_gene_types_extact" (misspelt) is still accepted
+    # "--which-gene-types-extact" (misspelt) is still accepted
     parser.add_argument(
-        "--which_gene_types_extract",
-        "--which_gene_types_extact",
+        "--which-gene-types-extract",
+        "--which-gene-types-extact",
         "-wgte",
         default=None,
         help="Also write one file per gene type for these types (comma-separated)",
     )
 
     parser.add_argument(
-        "--if_recheck_unmatched",
+        "--if-recheck-unmatched",
         default="yes",
         help="yes: round 2 re-checks unmatched records against all compartments (circular = genome)",
     )
     parser.add_argument(
-        "--if_length_range_work2_recheck", default="yes", help="yes: round 2 applies the length windows too"
+        "--if-length-range-work2-recheck", default="yes", help="yes: round 2 applies the length windows too"
     )
     parser.add_argument(
-        "--if_add_assigned_gene_types_reasons", default="yes", help="yes: write the Assignment_reason column"
+        "--if-add-assigned-gene-types-reasons", default="yes", help="yes: write the Assignment_reason column"
     )
-    parser.add_argument("--if_recorded_conflict_reasons", default="yes", help="yes: write the Conflict_reason column")
+    parser.add_argument("--if-recorded-conflict-reasons", default="yes", help="yes: write the Conflict_reason column")
 
     args = parser.parse_args(argv)
 
     check_argv = argv if argv else sys.argv
-    if "--which_gene_types_extact" in check_argv:
+    if any(hyphenate(a.split("=", 1)[0]) == "--which-gene-types-extact" for a in check_argv):
         warnings.warn(
-            "--which_gene_types_extact is deprecated (typo), use --which_gene_types_extract",
+            "--which-gene-types-extact is deprecated (typo), use --which-gene-types-extract",
             DeprecationWarning,
             stacklevel=2,
         )
