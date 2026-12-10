@@ -192,6 +192,42 @@ def sra_runs(dbxrefs: Iterable[str], comment: str = "") -> list[str]:
     return list(dict.fromkeys(found))
 
 
+_SRA_OTHER = re.compile(r"\b[SED]R[XP]\d{6,}\b")
+
+
+def sra_other(dbxrefs: Iterable[str], comment: str = "") -> list[str]:
+    """SRA Experiment (SRX/ERX/DRX) and Study (SRP/ERP/DRP) accessions in DBLINK and the COMMENT. Kept apart from
+    ``sra_runs`` (run accessions only) because g2t-sra asks ENA by run; these are reported, never looked up."""
+    return list(dict.fromkeys(_SRA_OTHER.findall(" ".join(str(x) for x in dbxrefs) + " " + (comment or ""))))
+
+
+_BIOPROJECT = re.compile(r"\bPRJ[NED][AB]\d+\b")
+
+
+def bioprojects(dbxrefs: Iterable[str]) -> list[str]:
+    """BioProject accessions from DBLINK ("BioProject:PRJNA123"). Metadata only: a project mixes specimens, so
+    g2t-sra never expands it into runs."""
+    return list(dict.fromkeys(_BIOPROJECT.findall(" ".join(str(x) for x in dbxrefs))))
+
+
+REFSEQ_UMBRELLA = "PRJNA927338"  # NCBI RefSeq organelle umbrella project on every NC_ record: no raw reads behind it
+
+
+def raw_data_status(sra_run: str, sra_oth: str, biosample: str, bioproject: str) -> str:
+    """How far a record links to raw reads, strongest evidence first: ``raw`` (run accessions), ``sra_other``
+    (SRA experiment / study), ``biosample_only`` (g2t-sra may find runs of that specimen), ``project_only`` (an
+    author's BioProject; the RefSeq umbrella does not count), ``none``."""
+    if sra_run:
+        return "raw"
+    if sra_oth:
+        return "sra_other"
+    if biosample:
+        return "biosample_only"
+    if any(p and p != REFSEQ_UMBRELLA for p in bioproject.split("; ")):
+        return "project_only"
+    return "none"
+
+
 _BIOSAMPLE = re.compile(r"\bSAM[NED]A?\d+\b")
 
 
@@ -397,6 +433,13 @@ def _record_row(rec: Any, summary: dict[str, str]) -> dict[str, Any]:
         if names:
             asm_basis = "free-text COMMENT names the mitogenome assembler"
     length = summary.get("length") or (len(rec.seq) if len(rec.seq) > 1 else None)
+    comment = str(rec.annotations.get("comment", ""))
+    links = {
+        "biosample": "; ".join(biosamples(rec.dbxrefs)),
+        "bioproject": "; ".join(bioprojects(rec.dbxrefs)),
+        "sra_runs": "; ".join(sra_runs(rec.dbxrefs, comment)),
+        "sra_other": "; ".join(sra_other(rec.dbxrefs, comment)),
+    }
     return {
         "accession": rec.id,
         "organism": rec.annotations.get("organism", ""),
@@ -414,13 +457,18 @@ def _record_row(rec: Any, summary: dict[str, str]) -> dict[str, Any]:
         "assembler_basis": asm_basis,
         "assembler_group": assembler_group(names, other, mapping_tools(am_raw), no_info=not asm),
         "assembly_other": "; ".join(other),
-        "biosample": "; ".join(biosamples(rec.dbxrefs)),
+        "biosample": links["biosample"],
+        "bioproject": links["bioproject"],
         "pubmed_ids": "; ".join(
             dict.fromkeys(
                 str(r.pubmed_id) for r in rec.annotations.get("references", []) if getattr(r, "pubmed_id", "")
             )
         ),
-        "sra_runs": "; ".join(sra_runs(rec.dbxrefs, str(rec.annotations.get("comment", "")))),
+        "sra_runs": links["sra_runs"],
+        "sra_other": links["sra_other"],
+        "raw_data_status": raw_data_status(
+            links["sra_runs"], links["sra_other"], links["biosample"], links["bioproject"]
+        ),
         "genome_coverage": asm.get("Genome Coverage", ""),
         "has_assembly_data": bool(asm),
         **pub,

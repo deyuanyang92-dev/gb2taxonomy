@@ -352,3 +352,54 @@ def test_gb_files_accepts_gbf_and_any_case(tmp_path):
     for n in names:
         (tmp_path / n).write_text("x")
     assert sorted(f.name for f in _gb_files([tmp_path])) == ["B.GB", "a.gbf", "c.gbk.gz", "d.GenBank"]
+
+
+# ---------------------------------------------------------------- BioProject / SRA experiment + study accessions
+
+
+def test_bioprojects_and_sra_other():
+    dbx = ["BioProject:PRJNA123456, PRJEB7", "BioSample:SAMN1", "Sequence Read Archive:SRX1234567, SRR7654321",
+           "ERP012345"]
+    assert ms.bioprojects(dbx) == ["PRJNA123456", "PRJEB7"]
+    assert ms.sra_other(dbx, "reads from DRX000001 and study SRP123456; SRX1234567 again") == [
+        "SRX1234567", "ERP012345", "DRX000001", "SRP123456"]
+    # runs and experiment/study accessions never mix: g2t-sra asks ENA by run only
+    assert ms.sra_runs(dbx) == ["SRR7654321"]
+    assert ms.bioprojects(["BioSample:SAMEA1"]) == [] and ms.sra_other([], "") == []
+
+
+def test_table_has_bioproject_and_sra_other(tmp_path):
+    d = tmp_path / "h"
+    d.mkdir()
+    rec = REC.replace(
+        "VERSION     MN000001.1\n",
+        "VERSION     MN000001.1\nDBLINK      BioProject: PRJNA555555\n            BioSample: SAMN12345678\n"
+        "            Sequence Read Archive: SRX9999999\n",
+    ).replace("Sequenced", "x")
+    (d / "b.gb").write_text(rec + REC.replace("MN000001", "MN000002"))
+    t = ms.build_table([d], lineage={})
+    r1, r2 = t.iloc[0], t.iloc[1]
+    assert (r1["bioproject"], r1["biosample"], r1["sra_other"], r1["sra_runs"]) == (
+        "PRJNA555555", "SAMN12345678", "SRX9999999", "")
+    assert (r2["bioproject"], r2["sra_other"]) == ("", "")
+    cols = list(t.columns)
+    assert cols.index("bioproject") == cols.index("biosample") + 1
+    assert cols.index("sra_other") == cols.index("sra_runs") + 1
+    assert cols.index("raw_data_status") == cols.index("sra_other") + 1
+    assert (r1["raw_data_status"], r2["raw_data_status"]) == ("sra_other", "none")
+
+
+@pytest.mark.parametrize(
+    "runs, other, bs, bp, status",
+    [
+        ("SRR1234567", "SRX1234567", "SAMN1", "PRJNA1", "raw"),
+        ("", "SRX1234567", "SAMN1", "PRJNA1", "sra_other"),
+        ("", "", "SAMN1", "PRJNA927338", "biosample_only"),
+        ("", "", "", "PRJEB7", "project_only"),
+        ("", "", "", "PRJNA927338; PRJEB7", "project_only"),
+        ("", "", "", "PRJNA927338", "none"),  # RefSeq umbrella on NC_ records: no raw reads
+        ("", "", "", "", "none"),
+    ],
+)
+def test_raw_data_status(runs, other, bs, bp, status):
+    assert ms.raw_data_status(runs, other, bs, bp) == status

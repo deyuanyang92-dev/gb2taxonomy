@@ -384,6 +384,8 @@ g2t-mitostats -i gb/mitogenome-header -o mito --citations mito/cite.xlsx
 ```
 
 - 输出：`mitostats.csv`（每条记录一行，原文与归类并排）、按年 / 组装软件 / 期刊的计数表、累计面积图和冲积图（PNG/PDF）、单文件离线交互报告。
+- `mitostats.csv` 中的数据来源列（取自 DBLINK / COMMENT，多值以 `; ` 分隔）：`biosample`、`bioproject`、`sra_runs`（只收 run 号 SRR/ERR/DRR）、`sra_other`（SRA 实验号 SRX/ERX/DRX 与研究号 SRP/ERP/DRP）。`g2t-sra` 只按 `sra_runs` 查 ENA，没有时退回 BioSample；不用 `bioproject` 和 `sra_other` 反查 run，因为一个项目或研究会混入多个标本。
+- `raw_data_status` 列按证据强弱标出有无原始数据：`raw`（有 run 号）> `sra_other`（有 SRA 实验 / 研究号）> `biosample_only`（只有 BioSample，可用 `g2t-sra` 按标本查 run）> `project_only`（只有作者的 BioProject）> `none`。RefSeq `NC_` 记录统一挂的伞形项目 `PRJNA927338` 不算项目号，只有它时记为 `none`。
 - 规则（`src/g2t/data/mito_methods.yaml`）：有三代平台记为 Long-read（含混合组装），否则有二代平台记为 NGS，否则 Sanger；**没有 Assembly-Data 注释的记为 Unknown，不当作 Sanger**。年份 = 发表年，否则提交年，否则建档年（`year_source` 列）。
 - `g2t-cite` 分级：high / medium 进入 `cite.xlsx` 的 *Curate* 页（可直接给 `g2t-curate -u` 和 `g2t-mitostats --citations`），check 行在 *Candidates* 页标黄，需人工确认。
 - 重跑只下载新记录、只查询新的论文组。

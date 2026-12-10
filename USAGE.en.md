@@ -393,6 +393,8 @@ g2t-mitostats -i gb/mitogenome-header -o mito --citations mito/cite.xlsx
 ```
 
 - Output: `mitostats.csv` (one row per record, raw text next to the normalised value), counts by year / assembler / journal, a cumulative area chart and an alluvial figure (PNG/PDF), and a single-file offline interactive report.
+- Data-source columns of `mitostats.csv` (from DBLINK / COMMENT, `; `-separated): `biosample`, `bioproject`, `sra_runs` (run accessions SRR/ERR/DRR only) and `sra_other` (SRA experiment SRX/ERX/DRX and study SRP/ERP/DRP accessions). `g2t-sra` looks up only `sra_runs`, falling back to the BioSample; it never expands `bioproject` or `sra_other`, because one project or study mixes specimens.
+- `raw_data_status` grades the link to raw reads, strongest first: `raw` (run accessions) > `sra_other` (SRA experiment / study) > `biosample_only` (BioSample only; `g2t-sra` can look up that specimen's runs) > `project_only` (an author's BioProject only) > `none`. The RefSeq umbrella project `PRJNA927338`, attached to every `NC_` record, does not count as a project.
 - Rules (`src/g2t/data/mito_methods.yaml`): a long-read platform → Long-read (hybrid assemblies included); else an NGS platform → NGS; else Sanger. **Records without an Assembly-Data comment are Unknown, not Sanger.** Year = publication year, else submission year, else record creation year (`year_source`).
 - `g2t-cite` tiers: high / medium go to sheet *Curate* of `cite.xlsx` (input for `g2t-curate -u` and `g2t-mitostats --citations`); "check" rows are yellow in sheet *Candidates* and need a look.
 - Reruns download only new records and query only new paper groups.

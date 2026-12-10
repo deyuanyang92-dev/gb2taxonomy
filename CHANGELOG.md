@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### g2t-mitostats：新增 bioproject、sra_other、raw_data_status 三列（2026-12-10）
+- `bioproject`：DBLINK 中的 BioProject 号（`PRJ[NED][AB]\d+`），紧跟 `biosample` 列。
+- `sra_other`：DBLINK 与 COMMENT 中的 SRA 实验号和研究号（`[SED]R[XP]\d{6,}`），紧跟 `sra_runs` 列。此前只写了 SRX / SRP 而没写 run 号的记录，`sra_runs` 为空，数据来源丢失。`sra_runs` 仍只收 run 号（`[SED]RR\d{6,}`）。
+- 多值以 `; ` 分隔，与 `biosample` / `sra_runs` 一致。`g2t-sra` 逻辑不变：不用这两列反查 ENA，因为一个项目或研究会混入多个标本。
+- `raw_data_status`：有无原始数据的分级，取 raw > sra_other > biosample_only > project_only > none 中第一个满足的。RefSeq 伞形项目 `PRJNA927338` 不算项目号：环节动物 1250 条中 171 条 `NC_` 全挂此项目且无 run 号，计入会多出 170 条假 project_only。
+- 测试：`tests/test_mitostats.py::test_bioprojects_and_sra_other`、`::test_table_has_bioproject_and_sra_other`、`::test_raw_data_status`。
+
 ### 变更：放弃 Python 3.9，最低要求 3.10（2026-12-10）
 - GitHub Actions 的 `ubuntu-latest` 已升到 Ubuntu 26.04，不再提供 Python 3.9，CI 一直失败。CI matrix 改为 3.10 / 3.11 / 3.13，并加 `fail-fast: false`，一路失败不再取消其余各路。
 - 同步修改：`pyproject.toml`（`requires-python >=3.10`、classifiers、ruff `target-version = "py310"`、mypy `python_version = "3.10"`）、bioconda `meta.yaml`、README 徽章与 README/USAGE 中英文的安装要求。ruff 按 py310 自动改写 3 处 `Callable` 导入和 3 处 `Optional` 注解；新出现的 B905（`zip()` 未写 `strict=`）在配置中忽略，现有 `zip()` 行为不变。
