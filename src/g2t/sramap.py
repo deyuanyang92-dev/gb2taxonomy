@@ -385,9 +385,10 @@ def build(
     t = pd.read_csv(table, dtype=str) if not isinstance(table, pd.DataFrame) else table
     t = prepare_table(t)
     cols = [c for c in ("sra_runs", "sra_experiments", "biosample") if c in t]
-    if expand:
-        cols += [c for c in ("sra_studies", "bioproject") if c in t]
-    t = t[t[cols].apply(lambda r: any(r[c] for c in cols), axis=1)] if cols else t.iloc[0:0]
+    # with expand a record also counts when it has a study / BioProject other than the RefSeq umbrella (which every
+    # NC_ record carries and which is never asked): umbrella-only records would only add empty tier-none rows
+    keep = [any(r[c] for c in cols) or (expand and bool(_studies(r))) for _, r in t.iterrows()]
+    t = t.loc[keep]
     if limit:
         t = t.head(limit)
     failed: dict[str, str] = {}
@@ -473,10 +474,13 @@ def build(
 
 
 def _nc_dedup(t: pd.DataFrame) -> tuple[int, int]:
-    """(records, RefSeq copies among them): a record whose refseq_source is set is the NC_ copy of another one."""
-    if "refseq_source" not in t:
+    """(records, RefSeq copies among them): a record whose refseq_source names a record of this very table is an NC_
+    copy of it. A source outside the table (another taxon, or not downloaded) leaves the NC_ record distinct."""
+    if "refseq_source" not in t or "accession" not in t:
         return len(t), 0
-    return len(t), int((t["refseq_source"].fillna("") != "").sum())
+    have = {str(a).split(".")[0] for a in t["accession"].fillna("")}
+    src = t["refseq_source"].fillna("").astype(str)
+    return len(t), sum(any(s.split(".")[0] in have for s in x.replace(";", " ").split()) for x in src)
 
 
 def _table_from_args(a: Any) -> tuple[pd.DataFrame, list[str]]:
@@ -534,13 +538,14 @@ def _runs_summary(res: pd.DataFrame, expand: bool) -> list[str]:
     hi = res[res["tier"] == "high"]
     inf = res[res["tier"] == "inferred"]
     lines = [
-        f"high: {hi['accession'].nunique()} records, {hi['run'].nunique()} runs "
-        f"({hi[hi['genomic'] == 'yes']['run'].nunique()} WGS/WGA/WXS)"
+        f"high: {hi['accession'].nunique()} records, {hi['run'].nunique()} distinct runs in {len(hi)} record x run "
+        f"rows ({hi[hi['genomic'] == 'yes']['run'].nunique()} WGS/WGA/WXS)"
     ]
     if expand:
         lines.append(
-            f"inferred (project-level, check before use): {inf['accession'].nunique()} records, "
-            f"{inf['run'].nunique()} runs"
+            f"inferred (project-level, shared by the records of a project; check before use): "
+            f"{inf['accession'].nunique()} records, {inf['run'].nunique()} distinct runs "
+            f"in {len(inf)} record x run rows"
         )
     lines.append(f"no run found: {res[res['tier'] == 'none']['accession'].nunique()} records")
     return lines

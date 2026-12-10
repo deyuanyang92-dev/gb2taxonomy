@@ -41,6 +41,8 @@ def merge(
     if sra is not None and len(sra):
         g = sra.fillna("")
         g = g[(g.get("genomic", "") == "yes")]
+        if "tier" in g:  # g2t-sra --expand-projects: inferred runs are project-level (other specimens)
+            g = g[g["tier"] != "inferred"]
         for acc, grp in g.groupby("accession"):
             plats = sorted({p for p in grp["platform"] if p})
             word = {"PACBIO_SMRT": "PacBio", "OXFORD_NANOPORE": "Nanopore", "ILLUMINA": "Illumina"}

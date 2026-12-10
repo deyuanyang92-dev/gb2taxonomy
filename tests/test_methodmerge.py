@@ -35,3 +35,13 @@ def test_genome_columns_are_context_only():
     r = merge(stats, genome=gen).iloc[0]
     assert r.genome_assembly == "GCA_1; GCA_2" and r.genome_method == "Hifiasm" and r.genome_seq_tech == "PacBio"
     assert r.assembler == ""
+
+
+def test_inferred_sra_runs_are_not_the_records_platform():
+    st = pd.DataFrame([{"accession": "B", "organism": "y", "seq_platforms": "", "seq_category": "Unknown",
+                        "assemblers": "", "assembler_group": ""}])
+    sra = pd.DataFrame([{"accession": "B", "genomic": "yes", "platform": "PACBIO_SMRT", "model": "Revio",
+                         "run_link": "project", "tier": "inferred"}])
+    assert merge(st, sra).set_index("accession").loc["B", "platform"] == ""
+    sra["tier"] = "high"
+    assert merge(st, sra).set_index("accession").loc["B", "platform"] == "PacBio"

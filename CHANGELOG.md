@@ -8,6 +8,7 @@
 - 查询改为每 200 个编号一次 POST、3 路并行；ENA 返回 HTML 错误页（HTTP 200）按失败处理；ENA 偶尔对大批次只返回部分行（实测 372 个 run 中 60 个静默缺失），缺失的 run 会再问一轮才算未知；缓存键独立（`x:sra1:`），旧版缓存条目自动失效。输出在原有列之后追加 `tier`、`link`、`ena_missing`、`taxid`、`ena_taxid`。
 - `g2t-mitostats` 新增 `sra_experiments`、`sra_studies`（把 `sra_other` 拆开，旧列不变）、`refseq_source`（NC_ 复本对应的原记录）、`assembly`。
 - 测试：`tests/test_sramap.py`（重写，15 项）、`tests/test_download_headers.py`、`tests/test_mitostats.py::test_sra_experiments_studies_split_and_memory_stream`。
+- 修正（审查后）：`--expand-projects` 只把有 RefSeq 伞形项目（PRJNA927338）以外的研究 / BioProject 的记录列为候选，环节动物 `tier=none` 行由 218 降为 48（170 条只带伞形项目的 NC_ 复本不再写空行）；`g2t-methodmerge` 不再用 `tier=inferred` 的项目级 run 推断记录的测序平台；NC_ 复本只在 `refseq_source` 指向本表记录时计入；终端汇总写明"唯一 run 数 / 记录×run 行数"，inferred 标明为项目共享。测试：`test_expand_skips_records_with_only_the_refseq_umbrella`、`test_nc_dedup_counts_only_sources_in_the_table`、`test_runs_summary_states_distinct_runs_and_rows`、`test_methodmerge.py::test_inferred_sra_runs_are_not_the_records_platform`。
 
 ### g2t-sra：批量查询、断网不中断、可续查（2026-12-10）
 - 原来每条记录单独查一次 ENA（环节动物 128 条记录 = 128 次串行请求），网络异常没有捕获，缓存每 100 条才写一次：2026-12-10 实测跑约 14 分钟后遇到一次 `SSL: UNEXPECTED_EOF_WHILE_READING`，命令退出，CSV 和缓存都没写出。

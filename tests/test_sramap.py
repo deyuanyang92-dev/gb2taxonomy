@@ -295,3 +295,39 @@ def test_table_with_nullable_int_columns(tmp_path, ena):
     t = _t({"accession": "A", "sra_runs": "SRR1"})
     t["length"] = pd.array([None], dtype="Int64")  # what g2t-mitostats' build_table produces
     assert sramap.build(t, Cache(tmp_path / "c.json")).run.tolist() == ["SRR1"]
+
+
+def test_expand_skips_records_with_only_the_refseq_umbrella(tmp_path, ena):
+    f = ena([_row("SRR10", study="PRJNA5", taxid="10", sstudy="SRP5")])
+    t = _t(
+        {"accession": "NC_1.1", "bioproject": "PRJNA927338", "refseq_source": "A1"},  # umbrella only: never looked up
+        {"accession": "A2.1", "bioproject": "PRJNA5"},
+    )
+    res = sramap.build(t, Cache(tmp_path / "c.json"), expand=True)
+    assert res.accession.tolist() == ["A2.1"] and res.tier.tolist() == ["inferred"]
+    assert not any("PRJNA927338" in c for c in f.calls)
+
+
+def test_nc_dedup_counts_only_sources_in_the_table():
+    t = _t(
+        {"accession": "A1.1"},
+        {"accession": "NC_1.1", "refseq_source": "A1"},  # copy of A1 (version ignored)
+        {"accession": "NC_2.1", "refseq_source": "Z9"},  # source not in this table: distinct
+        {"accession": "NC_3.1", "refseq_source": "Z8;A1"},  # derived from several, one of them here
+    )
+    t["refseq_source"] = t["refseq_source"].fillna("")
+    assert sramap._nc_dedup(t) == (4, 2)
+
+
+def test_runs_summary_states_distinct_runs_and_rows():
+    res = pd.DataFrame(
+        [
+            {"accession": "A", "run": "SRR1", "tier": "high", "genomic": "yes"},
+            {"accession": "B", "run": "SRR1", "tier": "high", "genomic": "yes"},
+            {"accession": "C", "run": "SRR2", "tier": "inferred", "genomic": "yes"},
+            {"accession": "D", "run": "SRR2", "tier": "inferred", "genomic": "yes"},
+        ]
+    )
+    s = sramap._runs_summary(res, True)
+    assert s[0].startswith("high: 2 records, 1 distinct runs in 2 record x run rows")
+    assert "1 distinct runs in 2 record x run rows" in s[1] and "shared" in s[1]
