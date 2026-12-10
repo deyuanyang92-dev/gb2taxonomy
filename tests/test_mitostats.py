@@ -191,6 +191,8 @@ def test_run_writes_table_and_report(tmp_path):
     ms.run([str(d)], str(out), lineage={"6346": {"phylum": "Annelida"}}, figures=False)
     t = pd.read_csv(out / "mitostats.csv")
     assert t.loc[0, "seq_category"] == "NGS"
+    assert Path(out / "counts_by_year.csv").exists()
+    pytest.importorskip("plotly")  # HTML report needs the [report] extra
     html = (out / "mitostats_report.html").read_text(encoding="utf-8")
     data = json.loads(html.split('<script id="g2t-data" type="application/json">')[1].split("</script>")[0])
     assert data["records"][0]["accession"] == "MN000001.1"

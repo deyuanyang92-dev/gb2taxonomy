@@ -5,6 +5,7 @@
 ### 变更：放弃 Python 3.9，最低要求 3.10（2026-12-10）
 - GitHub Actions 的 `ubuntu-latest` 已升到 Ubuntu 26.04，不再提供 Python 3.9，CI 一直失败。CI matrix 改为 3.10 / 3.11 / 3.13，并加 `fail-fast: false`，一路失败不再取消其余各路。
 - 同步修改：`pyproject.toml`（`requires-python >=3.10`、classifiers、ruff `target-version = "py310"`、mypy `python_version = "3.10"`）、bioconda `meta.yaml`、README 徽章与 README/USAGE 中英文的安装要求。ruff 按 py310 自动改写 3 处 `Callable` 导入和 3 处 `Optional` 注解；新出现的 B905（`zip()` 未写 `strict=`）在配置中忽略，现有 `zip()` 行为不变。
+- 换到 3.10 后 CI 首次跑到测试，暴露两处老问题，一并修复：CI 改装 `.[dev,report]`，`test_mitostats` 在缺 plotly 时跳过 HTML 断言；3.10 的 numpy 类型存根下 mypy 报 3 处（`screen.py` 两处、`phylo.py` 一处），已补注解或 `bool()`，行为不变。
 
 ### 文档：按功能模块重组命令说明（2026-12-10）
 - 命令分为六个模块：A 获取数据、B 标本 × 基因矩阵、C 标注核验、D 归属检测与去污、E 人工校正、F 线粒体基因组与文献方法报告。`g2t --help`（`_cli.COMMANDS`）、README「What it does」、USAGE.md「功能模块」、USAGE.en.md「Modules」四处分组一致，并给出两条主线的调用顺序。只改帮助分组和顺序，命令名、参数和行为不变；`docs/CLI_REFERENCE.md` 由 `scripts/make_cli_reference.py` 重新生成。

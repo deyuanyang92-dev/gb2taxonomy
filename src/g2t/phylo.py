@@ -109,7 +109,7 @@ def orient(seqs: dict[str, str], n_ref: int = 5) -> tuple[dict[str, str], list[s
 
     def flips(x: str, ref: np.ndarray) -> bool:
         f, r = sc._windows(x, 11)
-        return np.intersect1d(r, ref).size > np.intersect1d(f, ref).size
+        return bool(np.intersect1d(r, ref).size > np.intersect1d(f, ref).size)
 
     refs = sorted(seqs, key=lambda k: len(seqs[k]), reverse=True)[: n_ref + 1]
     placed: dict[str, np.ndarray] = {}

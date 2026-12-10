@@ -103,8 +103,8 @@ def _windows(s: str, k: int) -> tuple[np.ndarray, np.ndarray]:
     bad = np.concatenate([[0], np.cumsum(c == 4)])
     ok = (bad[k:] - bad[:-k]) == 0
     c64 = np.where(c == 4, 0, c).astype(np.uint64)
-    fwd = np.zeros(n, np.uint64)
-    rev = np.zeros(n, np.uint64)
+    fwd: np.ndarray = np.zeros(n, np.uint64)
+    rev: np.ndarray = np.zeros(n, np.uint64)
     for j in range(k):
         fwd = (fwd << np.uint64(2)) | c64[j : j + n]
         rev = rev | ((np.uint64(3) - c64[j : j + n]) << np.uint64(2 * j))
@@ -114,7 +114,8 @@ def _windows(s: str, k: int) -> tuple[np.ndarray, np.ndarray]:
 def kmers(s: str, k: int) -> np.ndarray:
     """Sorted unique canonical k-mers (both strands; windows with N etc. skipped), 2-bit coded."""
     fwd, rev = _windows(s, k)
-    return np.unique(np.minimum(fwd, rev))
+    out: np.ndarray = np.unique(np.minimum(fwd, rev))
+    return out
 
 
 def mash(a: np.ndarray, b: np.ndarray, k: int) -> float:
