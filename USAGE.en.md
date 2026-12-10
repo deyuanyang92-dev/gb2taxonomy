@@ -8,6 +8,39 @@ g2t (GenBank to Taxonomy) is a bioinformatics tool that arranges the molecular d
 
 In taxonomy and phylogenetics, several gene markers (e.g. COI, 16S, 18S) are often sequenced from the same specimen. g2t extracts this information from GenBank files, identifies the gene type of each record, links the sequences of one specimen through its voucher number, and produces a species × gene matrix.
 
+## Modules
+
+g2t has six modules along two lines of work. Line 1 builds and checks the specimen × gene matrix; line 2 reports how mitogenomes were sequenced, assembled and published. `g2t --help` lists the commands in the same six groups.
+
+```text
+Line 1  download → extract (1) → classify (2) → [verify (2b)] → voucher (3) → reconcile (3b) → organize (4) → [screen (5)] → attrib* → curate (6)
+Line 2  download --mitogenome --header-only → mitostats → cite / sra / litmethods / genome → methods
+```
+
+`g2t` (= `g2t run`) runs steps 1, 2, 2b, 3, 3b, 4 and 5 by default; `--no-verify` skips 2b, `--no-screen` skips 5. `attrib` (* experimental) and `curate` (step 6) are run by hand.
+
+| Module | Command | What it does |
+|---|---|---|
+| A. Get the data | `g2t-download` | download GenBank records of a taxon name or taxid from NCBI, incrementally; `--header-only` keeps record headers only |
+| B. Specimen × gene matrix | `g2t` / `g2t run` | steps 1–5 in one go |
+| | `g2t-extract` | step 1: metadata table from GenBank files |
+| | `g2t-classify` | step 2: gene type of each record (`gene_dict.yaml`) |
+| | `g2t-voucher` | step 3: specimen voucher of each record |
+| | `g2t-reconcile` | step 3b: merge spelling variants of one specimen's voucher |
+| | `g2t-organize` | step 4: specimen × gene matrix and one FASTA per gene |
+| C. Annotation check | `g2t-verify` | step 2b: which rRNA the sequence really is (12S, 16S, 18S, 5.8S, 28S, ITS1/ITS2), from profile HMMs; catches mislabelled records |
+| D. Attribution and decontamination | `g2t-screen` | step 5: per marker, possible contamination or misidentification; optional `--tree`, `--blast-db`, `--place`, `--place-only`; flags, never deletes |
+| | `g2t-attrib` (experimental) | six genus / family attribution checks (M1 k-mer, M2 gene tree, M3 BLAST top hit, M4 BLAST weighted LCA, M5 MAFFT p-distance, M6 tree placement + AU test), one sub-directory each, then one table over all methods; the interface may still change |
+| E. Manual correction | `g2t-curate` | step 6: correct the matrix from your own table, with a change log |
+| F. Mitogenome and literature reports | `g2t-mitostats` | sequencing technology, assembly programs and publications: tables, figures, interactive HTML report |
+| | `g2t-cite` | find the papers of records still marked Unpublished (Crossref) |
+| | `g2t-sra` | the raw SRA/ENA runs behind each mitogenome (`sra_runs.csv`) |
+| | `g2t-litmethods` | platform and assembler from the paper's Methods (Europe PMC full text; suggested values, check by hand) |
+| | `g2t-genome` | nuclear genome assembly of the same BioSample and its methods; background only, never used as the mitogenome assembler |
+| | `g2t-methods` | merge record, SRA and paper methods into `methods_final.csv`, each value with its source (record > SRA > paper) |
+
+Options of every command: [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md).
+
 ## Requirements
 
 **Core dependencies** (required):
@@ -383,6 +416,29 @@ Dictionary suggestions (`--suggest-dict`): the gene wordings of titles of record
 - **Verdicts**: agree; partly (e.g. the title names 28S, but the sequence holds only ITS); different (another rRNA); no_hit (rRNA by title, but no model matches); unverifiable (spacer only, nothing to place it by); new (unmatched by g2t, but an rRNA).
 - **Output**: `verify.csv` and `regions/*.fa` (sequences cut by region).
 - **Data and evaluation**: [docs/evaluation/rdna-regions.md](docs/evaluation/rdna-regions.md) (in Chinese).
+
+## Sequencing methods behind mitogenomes (g2t-sra, g2t-litmethods, g2t-genome, g2t-methods)
+
+All four read the `mitostats.csv` written by `g2t-mitostats`. Lookups are cached (default `<out>.cache.json`), so a re-run queries only new records; `--limit N` runs a pilot.
+
+```bash
+g2t-sra        mito/mitostats.csv -o mito/sra_runs.csv
+g2t-litmethods mito/mitostats.csv -o mito/litmethods.csv
+g2t-genome     mito/mitostats.csv -o mito/genome_assemblies.csv
+g2t-methods    mito/mitostats.csv --sra mito/sra_runs.csv --lit mito/litmethods.csv \
+               --genome mito/genome_assemblies.csv -o mito/methods_final.csv
+```
+
+## Genus / family attribution checks (g2t-attrib, experimental)
+
+Each of the six methods writes its own sub-directory (`OUT/M1_kmer/` … `OUT/M6_placement_au/`), so a result is always in a known place. The interface may still change.
+
+```bash
+g2t-attrib prepare -o attrib -i gb/markers --g2t out   # input/queries.csv + query_<gene>.fasta
+g2t-attrib <kmer|tree|blast|blasttop|blastlca|pdist|place> -o attrib ...   # options: g2t-attrib <subcommand> --help
+g2t-attrib compare -o attrib                          # per_sequence_table.csv over all methods run so far
+g2t-attrib check -o attrib                            # verify the output layout
+```
 
 ## Output files
 

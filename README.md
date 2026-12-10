@@ -29,15 +29,36 @@
 
 ## What it does
 
-| Command | Input → output | Typical use |
-|---|---|---|
-| `g2t-download` | taxon name / taxid → GenBank batch files (`--header-only`: record headers only) | get the data, update it later |
-| `g2t` (steps 1–4) | GenBank files → specimen × gene matrix | multi-locus phylogeny, taxonomy |
-| `g2t-curate` (step 6) | matrix + your table → corrected matrix with a change log | fix coordinates, names, references |
-| `g2t-mitostats` | mitogenome records → tables, thesis-style figures, interactive HTML report | how were the mitogenomes of a clade sequenced and assembled, and where were they published? |
-| `g2t-cite` | records marked "Unpublished" → their papers on Crossref | complete the journal information |
-| `g2t-screen` | records + g2t types → per marker, sequences almost identical to another genus or far from all others (possible contamination or misidentification); runs as step 5 of `g2t`; `--tree` places every sequence in gene trees with related families (FAMSA + FastTree, as OrthoFinder) and flags those sitting in another family or genus; `--blast-db DB --place` tests only BLAST-disputed records in a tree with the BLAST hit taxa (FastTree, then IQ-TREE constrained trees + AU test); `--place-only ACC[,ACC]|FILE` places only the named records | find what used to take align → distances → tree by hand, e.g. Opheliidae COI OQ417162 "Polyophthalmus pictus" 0.4% from *Armandia* |
-| `g2t-verify` | records + g2t types → which rRNA the sequence really is (12S, 16S, 18S, 5.8S, 28S, ITS1/ITS2), with coordinates and cut regions | catch mislabelled records, e.g. 16S titled "small subunit" (Hesionidae) or "18S…ITS…28S" records holding only ITS |
+g2t has six modules along two lines of work. Line 1 builds and checks the specimen × gene matrix; line 2 reports how mitogenomes were sequenced, assembled and published. `g2t --help` lists the commands in the same six groups.
+
+```text
+Line 1  download → extract (1) → classify (2) → [verify (2b)] → voucher (3) → reconcile (3b) → organize (4) → [screen (5)] → attrib* → curate (6)
+Line 2  download --mitogenome --header-only → mitostats → cite / sra / litmethods / genome → methods
+```
+
+`g2t` (= `g2t run`) runs steps 1, 2, 2b, 3, 3b, 4 and 5 by default; `--no-verify` skips 2b, `--no-screen` skips 5. `attrib` (\* experimental) and `curate` (step 6) are run by hand.
+
+| Module | Command | Input → output | Typical use |
+|---|---|---|---|
+| **A. Get the data** | `g2t-download` | taxon name / taxid → GenBank batch files (`--header-only`: record headers only) | get the data, update it later |
+| **B. Specimen × gene matrix** | `g2t` / `g2t run` | GenBank files → specimen × gene matrix (steps 1–5 in one go) | multi-locus phylogeny, taxonomy |
+| | `g2t-extract` | GenBank files → metadata table (step 1) | run or re-run one step |
+| | `g2t-classify` | metadata table → gene type of each record, rules in `gene_dict.yaml` (step 2) | |
+| | `g2t-voucher` | typed table → specimen voucher of each record (step 3) | |
+| | `g2t-reconcile` | voucher table → one specimen for voucher variants such as "ZMH 1234" / "ZMH-1234" (step 3b) | |
+| | `g2t-organize` | reconciled table → specimen × gene matrix + one FASTA per gene (step 4) | |
+| **C. Annotation check** | `g2t-verify` | records + g2t types → which rRNA the sequence really is (12S, 16S, 18S, 5.8S, 28S, ITS1/ITS2), with coordinates and cut regions | catch mislabelled records, e.g. 16S titled "small subunit" (Hesionidae) or "18S…ITS…28S" records holding only ITS |
+| **D. Attribution and decontamination** | `g2t-screen` | records + g2t types → per marker, sequences almost identical to another genus or far from all others (possible contamination or misidentification); runs as step 5 of `g2t`; `--tree` places every sequence in gene trees with related families (FAMSA + FastTree, as OrthoFinder) and flags those sitting in another family or genus; `--blast-db DB --place` tests only BLAST-disputed records in a tree with the BLAST hit taxa (FastTree, then IQ-TREE constrained trees + AU test); `--place-only ACC[,ACC]|FILE` places only the named records | find what used to take align → distances → tree by hand, e.g. Opheliidae COI OQ417162 "Polyophthalmus pictus" 0.4% from *Armandia* |
+| | `g2t-attrib` *(experimental)* | a g2t run → six genus / family attribution checks (M1 k-mer, M2 gene tree, M3 BLAST top hit, M4 BLAST weighted LCA, M5 MAFFT p-distance, M6 tree placement + AU), each in its own sub-directory, then one table over all methods | does this sequence belong to the genus / family it is named for? Interface may still change |
+| **E. Manual correction** | `g2t-curate` (step 6) | matrix + your table → corrected matrix with a change log | fix coordinates, names, references |
+| **F. Mitogenome and literature reports** | `g2t-mitostats` | mitogenome records → tables, thesis-style figures, interactive HTML report | how were the mitogenomes of a clade sequenced and assembled, and where were they published? |
+| | `g2t-cite` | records marked "Unpublished" → their papers on Crossref | complete the journal information |
+| | `g2t-sra` | `mitostats.csv` → the raw SRA/ENA runs behind each mitogenome (`sra_runs.csv`) | which reads, platform and library strategy |
+| | `g2t-litmethods` | `mitostats.csv` → platform and assembler from the paper's Methods (Europe PMC full text) | fill methods GenBank does not record (suggested values, check by hand) |
+| | `g2t-genome` | `mitostats.csv` → nuclear genome assembly (GCA) of the same BioSample and its methods | background for DToL / ERGA records; never used as the mitogenome assembler |
+| | `g2t-methods` | mitostats + sra + litmethods (+ genome) → `methods_final.csv`, each value with its source | one methods table: record > SRA > paper |
+
+Options of every command: [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md).
 
 ## Installation
 

@@ -14,18 +14,24 @@ get the data:
   download    download GenBank records of a taxon from NCBI
 
 specimen x gene matrix:
-  run         whole pipeline: GenBank files -> specimen x gene matrix
+  run         whole pipeline (steps 1, 2, 2b, 3, 3b, 4, 5): GenBank files -> matrix
   extract     step 1: metadata table from GenBank files
   classify    step 2: gene type of each record
-  verify      step 2b: check gene types against the sequence
   voucher     step 3: specimen voucher of each record
   reconcile   step 3b: merge voucher variants
   organize    step 4: build the matrix
-  screen      step 5: possible contamination / misidentification
-  curate      step 6: correct the matrix from your own table
-  attrib      six genus/family attribution checks, one sub-directory each
 
-mitogenome reports:
+annotation check:
+  verify      step 2b: check rRNA gene types against the sequence
+
+attribution and decontamination:
+  screen      step 5: possible contamination / misidentification
+  attrib      [experimental] six genus/family attribution checks, one sub-directory each
+
+manual correction:
+  curate      step 6: correct the matrix from your own table
+
+mitogenome and literature reports:
   mitostats   sequencing, assembly and publication of mitogenomes
   cite        find the papers of records marked Unpublished
   sra         raw SRA/ENA runs behind each mitogenome
@@ -396,46 +402,6 @@ options:
                         yes: write the Conflict_reason column (default: yes)
 ```
 
-## g2t-verify
-
-```text
-usage: g2t-verify [-h] -i INPUT [INPUT ...] --g2t DIR -o DIR
-                  [--models HMM [HMM ...]] [--all] [--min-bp MIN_BP]
-                  [--min-cover MIN_COVER] [--cpu CPU] [--no-cache]
-                  [--no-protein] [--all-models] [--suggest-dict]
-
-g2t-verify: check gene assignments against the sequence itself (rRNA profile HMMs).
-
-options:
-  -h, --help            show this help message and exit
-  -i, --input INPUT [INPUT ...]
-                        GenBank files or folders (with sequences)
-  --g2t DIR             output folder of the g2t run on these records
-  -o, --output DIR
-  --models HMM [HMM ...]
-                        your own nucleotide HMM file(s) instead of barrnap 0.9
-  --all                 scan every record (default: rRNA, unmatched,
-                        conflicted)
-  --min-bp MIN_BP       region length that counts as a gene (default 150)
-  --min-cover MIN_COVER
-                        or this share of the model (default 0.5)
-  --cpu CPU             threads (default: all cores)
-  --no-cache            do not reuse or store hits (default cache:
-                        /root/.cache/g2t/verify_hits.sqlite)
-  --no-protein          skip the protein check of untyped records (six-frame
-                        Pfam search, unlabeled_check.csv)
-  --all-models          run every model on every record (default: g2t's region
-                        first, others if needed)
-  --suggest-dict        write dict_suggestions.csv and .txt to the output
-                        folder: gene wordings of titles the dictionary missed
-                        but the sequence proves (verdict new). Suggestions
-                        only, check them before g2t-classify --path-dict
-
-examples:
-  g2t-verify -i gb/markers --g2t out -o verify
-  g2t-verify -i gb/markers --g2t out -o verify --models my_rrna.hmm
-```
-
 ## g2t-voucher
 
 ```text
@@ -569,6 +535,46 @@ options:
                         mitogenome (default: every mitochondrial gene column)
 ```
 
+## g2t-verify
+
+```text
+usage: g2t-verify [-h] -i INPUT [INPUT ...] --g2t DIR -o DIR
+                  [--models HMM [HMM ...]] [--all] [--min-bp MIN_BP]
+                  [--min-cover MIN_COVER] [--cpu CPU] [--no-cache]
+                  [--no-protein] [--all-models] [--suggest-dict]
+
+g2t-verify: check gene assignments against the sequence itself (rRNA profile HMMs).
+
+options:
+  -h, --help            show this help message and exit
+  -i, --input INPUT [INPUT ...]
+                        GenBank files or folders (with sequences)
+  --g2t DIR             output folder of the g2t run on these records
+  -o, --output DIR
+  --models HMM [HMM ...]
+                        your own nucleotide HMM file(s) instead of barrnap 0.9
+  --all                 scan every record (default: rRNA, unmatched,
+                        conflicted)
+  --min-bp MIN_BP       region length that counts as a gene (default 150)
+  --min-cover MIN_COVER
+                        or this share of the model (default 0.5)
+  --cpu CPU             threads (default: all cores)
+  --no-cache            do not reuse or store hits (default cache:
+                        /root/.cache/g2t/verify_hits.sqlite)
+  --no-protein          skip the protein check of untyped records (six-frame
+                        Pfam search, unlabeled_check.csv)
+  --all-models          run every model on every record (default: g2t's region
+                        first, others if needed)
+  --suggest-dict        write dict_suggestions.csv and .txt to the output
+                        folder: gene wordings of titles the dictionary missed
+                        but the sequence proves (verdict new). Suggestions
+                        only, check them before g2t-classify --path-dict
+
+examples:
+  g2t-verify -i gb/markers --g2t out -o verify
+  g2t-verify -i gb/markers --g2t out -o verify --models my_rrna.hmm
+```
+
 ## g2t-screen
 
 ```text
@@ -626,6 +632,34 @@ BLAST consensus + translation check + unified verdict.csv:
                         records placed in parallel (default 4)
 ```
 
+## g2t-attrib
+
+```text
+usage: g2t-attrib [-h]
+                  {prepare,kmer,tree,blast,blasttop,blastlca,pdist,place,compare,check} ...
+
+g2t-attrib: six ways to check whether a sequence belongs to the genus / family
+it is named for.
+
+positional arguments:
+  {prepare,kmer,tree,blast,blasttop,blastlca,pdist,place,compare,check}
+    prepare             build input/queries.csv and query_<gene>.fasta from a
+                        g2t run
+    kmer                M1 from a g2t-screen run
+    tree                M2 from a g2t-screen run
+    blast               online BLAST via blast2metadata into
+                        shared/blast_online/
+    blasttop            M3 BLAST top-N best hit
+    blastlca            M4 BLAST weighted LCA
+    pdist               M5 MAFFT p-distance
+    place               M6 tree placement + AU on the online hit sequences
+    compare             per_sequence_table.csv over all methods run so far
+    check               verify the output layout
+
+options:
+  -h, --help            show this help message and exit
+```
+
 ## g2t-curate
 
 ```text
@@ -655,34 +689,6 @@ options:
                         species_voucher_new)
   --template TEMPLATE   write a pre-filled corrections template (.csv or
                         .xlsx) and exit
-```
-
-## g2t-attrib
-
-```text
-usage: g2t-attrib [-h]
-                  {prepare,kmer,tree,blast,blasttop,blastlca,pdist,place,compare,check} ...
-
-g2t-attrib: six ways to check whether a sequence belongs to the genus / family
-it is named for.
-
-positional arguments:
-  {prepare,kmer,tree,blast,blasttop,blastlca,pdist,place,compare,check}
-    prepare             build input/queries.csv and query_<gene>.fasta from a
-                        g2t run
-    kmer                M1 from a g2t-screen run
-    tree                M2 from a g2t-screen run
-    blast               online BLAST via blast2metadata into
-                        shared/blast_online/
-    blasttop            M3 BLAST top-N best hit
-    blastlca            M4 BLAST weighted LCA
-    pdist               M5 MAFFT p-distance
-    place               M6 tree placement + AU on the online hit sequences
-    compare             per_sequence_table.csv over all methods run so far
-    check               verify the output layout
-
-options:
-  -h, --help            show this help message and exit
 ```
 
 ## g2t-mitostats

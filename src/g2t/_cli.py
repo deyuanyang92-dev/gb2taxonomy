@@ -62,24 +62,31 @@ def _organize_extra(drop_empty: bool, split_by: str = "", refseq: str = "both") 
 
 
 # name, entry function, group, one-line summary. Order = order in `g2t --help`.
+# The six groups are the modules of README.md / USAGE.md ("What it does" / 功能模块): keep them in step.
+G_DATA = "Get the data"
+G_MATRIX = "Specimen x gene matrix"
+G_CHECK = "Annotation check"
+G_ATTRIB = "Attribution and decontamination"
+G_CURATE = "Manual correction"
+G_MITO = "Mitogenome and literature reports"
 COMMANDS: list[tuple[str, str, str, str]] = [
-    ("download", "main_download", "Get the data", "download GenBank records of a taxon from NCBI"),
-    ("run", "main_pipeline", "Specimen x gene matrix", "whole pipeline: GenBank files -> specimen x gene matrix"),
-    ("extract", "main_extract", "Specimen x gene matrix", "step 1: metadata table from GenBank files"),
-    ("classify", "main_classify", "Specimen x gene matrix", "step 2: gene type of each record"),
-    ("verify", "main_verify", "Specimen x gene matrix", "step 2b: check gene types against the sequence"),
-    ("voucher", "main_voucher", "Specimen x gene matrix", "step 3: specimen voucher of each record"),
-    ("reconcile", "main_reconcile", "Specimen x gene matrix", "step 3b: merge voucher variants"),
-    ("organize", "main_organize", "Specimen x gene matrix", "step 4: build the matrix"),
-    ("screen", "main_screen", "Specimen x gene matrix", "step 5: possible contamination / misidentification"),
-    ("curate", "main_curate", "Specimen x gene matrix", "step 6: correct the matrix from your own table"),
-    ("attrib", "main_attrib", "Specimen x gene matrix", "six genus/family attribution checks, one sub-directory each"),
-    ("mitostats", "main_mitostats", "Mitogenome reports", "sequencing, assembly and publication of mitogenomes"),
-    ("cite", "main_cite", "Mitogenome reports", "find the papers of records marked Unpublished"),
-    ("sra", "main_sra", "Mitogenome reports", "raw SRA/ENA runs behind each mitogenome"),
-    ("litmethods", "main_litmethods", "Mitogenome reports", "sequencing/assembly methods from the papers"),
-    ("methods", "main_methods", "Mitogenome reports", "merge record, SRA and paper methods into one table"),
-    ("genome", "main_genome", "Mitogenome reports", "nuclear genome assembly of the same BioSample"),
+    ("download", "main_download", G_DATA, "download GenBank records of a taxon from NCBI"),
+    ("run", "main_pipeline", G_MATRIX, "whole pipeline (steps 1, 2, 2b, 3, 3b, 4, 5): GenBank files -> matrix"),
+    ("extract", "main_extract", G_MATRIX, "step 1: metadata table from GenBank files"),
+    ("classify", "main_classify", G_MATRIX, "step 2: gene type of each record"),
+    ("voucher", "main_voucher", G_MATRIX, "step 3: specimen voucher of each record"),
+    ("reconcile", "main_reconcile", G_MATRIX, "step 3b: merge voucher variants"),
+    ("organize", "main_organize", G_MATRIX, "step 4: build the matrix"),
+    ("verify", "main_verify", G_CHECK, "step 2b: check rRNA gene types against the sequence"),
+    ("screen", "main_screen", G_ATTRIB, "step 5: possible contamination / misidentification"),
+    ("attrib", "main_attrib", G_ATTRIB, "[experimental] six genus/family attribution checks, one sub-directory each"),
+    ("curate", "main_curate", G_CURATE, "step 6: correct the matrix from your own table"),
+    ("mitostats", "main_mitostats", G_MITO, "sequencing, assembly and publication of mitogenomes"),
+    ("cite", "main_cite", G_MITO, "find the papers of records marked Unpublished"),
+    ("sra", "main_sra", G_MITO, "raw SRA/ENA runs behind each mitogenome"),
+    ("litmethods", "main_litmethods", G_MITO, "sequencing/assembly methods from the papers"),
+    ("methods", "main_methods", G_MITO, "merge record, SRA and paper methods into one table"),
+    ("genome", "main_genome", G_MITO, "nuclear genome assembly of the same BioSample"),
 ]
 
 QUICK_START = """\

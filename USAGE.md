@@ -6,6 +6,39 @@ g2t (GenBank to Taxonomy) 是一个生物信息学工具，用于将来自同一
 
 在分类学和系统发育学研究中，我们通常需要对同一标本测序多个基因标记（如 COI、16S、18S 等）。g2t 可以自动从 GenBank 文件中提取这些信息，识别基因类型，通过标本凭证号关联序列，最终生成物种 × 基因的矩阵表。
 
+## 功能模块
+
+g2t 有六个模块，分两条主线。主线 1 构建并检查标本 × 基因矩阵；主线 2 统计线粒体基因组的测序、组装和发表情况。`g2t --help` 按同样的六组列出命令。
+
+```text
+主线 1  download → extract (1) → classify (2) → [verify (2b)] → voucher (3) → reconcile (3b) → organize (4) → [screen (5)] → attrib* → curate (6)
+主线 2  download --mitogenome --header-only → mitostats → cite / sra / litmethods / genome → methods
+```
+
+`g2t`（即 `g2t run`）默认运行步骤 1、2、2b、3、3b、4、5；`--no-verify` 跳过 2b，`--no-screen` 跳过 5。`attrib`（* 实验性）和 `curate`（步骤 6）需手动运行。
+
+| 模块 | 命令 | 作用 |
+|---|---|---|
+| A 获取数据 | `g2t-download` | 按类群名或 taxid 从 NCBI 增量下载 GenBank 记录；`--header-only` 只下记录头 |
+| B 标本 × 基因矩阵 | `g2t` / `g2t run` | 一次运行步骤 1–5 |
+| | `g2t-extract` | 步骤 1：从 GenBank 文件提取元数据表 |
+| | `g2t-classify` | 步骤 2：按 `gene_dict.yaml` 判定每条记录的基因类型 |
+| | `g2t-voucher` | 步骤 3：提取标本凭证号 |
+| | `g2t-reconcile` | 步骤 3b：合并同一标本凭证号的不同写法 |
+| | `g2t-organize` | 步骤 4：生成标本 × 基因矩阵和每个基因的 FASTA |
+| C 标注核验 | `g2t-verify` | 步骤 2b：用 profile HMM 按序列核对 rRNA 类型（12S、16S、18S、5.8S、28S、ITS1/ITS2），找出标注错误 |
+| D 归属检测与去污 | `g2t-screen` | 步骤 5：按标记基因标出可能的污染或鉴定错误；可选 `--tree`、`--blast-db`、`--place`、`--place-only`；只标记，不删除序列 |
+| | `g2t-attrib`（实验性） | 六种属 / 科归属检测（M1 k-mer、M2 基因树、M3 BLAST 最佳命中、M4 BLAST 加权 LCA、M5 MAFFT p-distance、M6 建树放置 + AU 检验），每种方法一个子目录，最后汇总成一张表；接口可能还会变 |
+| E 人工校正 | `g2t-curate` | 步骤 6：按你自己的表校正矩阵，并输出改动记录 |
+| F 线粒体基因组与文献方法报告 | `g2t-mitostats` | 统计测序技术、组装软件和发表情况，输出表格、图和交互式 HTML 报告 |
+| | `g2t-cite` | 在 Crossref 上查找标为 Unpublished 的记录已发表的论文 |
+| | `g2t-sra` | 每个线粒体基因组对应的原始 SRA/ENA run（`sra_runs.csv`） |
+| | `g2t-litmethods` | 从论文 Methods（Europe PMC 全文）抽取测序平台和组装软件（建议值，需人工确认） |
+| | `g2t-genome` | 同一 BioSample 的核基因组组装及其方法，仅作背景，不当作线粒体组装软件 |
+| | `g2t-methods` | 合并记录、SRA、论文三处方法为 `methods_final.csv`，每个值注明来源（记录 > SRA > 论文） |
+
+全部参数见 [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md)。
+
 ## 依赖要求
 
 **核心依赖** (必需):
@@ -373,6 +406,29 @@ g2t-verify -i gb/markers --g2t out -o verify
 
 - **字典补充建议**（`--suggest-dict`）：把 verdict 为 new 的记录（序列证明了基因，但标题没被字典认出）的标题写法汇总，写入输出目录的 `dict_suggestions.csv`（全部，含 status、reason、n_records、in_dict、collides_with、accessions）和 `dict_suggestions.txt`（只含 status 为 add 的，每行 `gene: 写法1, 写法2`）。只是建议，必须人工确认；确认后 `g2t-classify --path-dict dict_suggestions.txt` 即可使用。status 为 check 的原因：标题无基因名、证据含多个基因、字典已有、与已归类的其他基因记录冲突、写法过泛。verdict 为 different 的不入选（那是提交者写错，不是新同义词）。`--no-protein` 时只有 rRNA 证据。
   被 g2t 过滤掉的记录（如长度 < 150 bp）即使序列证明了基因，也只标 check，reason 写「filtered by g2t, not a dictionary gap」：它们不是字典漏的。
+
+## 测序方法溯源（g2t-sra、g2t-litmethods、g2t-genome、g2t-methods）
+
+输入都是 `g2t-mitostats` 输出的 `mitostats.csv`。查询结果带缓存（默认 `<out>.cache.json`），重跑只查新增；`--limit N` 先试少量记录。
+
+```bash
+g2t-sra        mito/mitostats.csv -o mito/sra_runs.csv
+g2t-litmethods mito/mitostats.csv -o mito/litmethods.csv
+g2t-genome     mito/mitostats.csv -o mito/genome_assemblies.csv
+g2t-methods    mito/mitostats.csv --sra mito/sra_runs.csv --lit mito/litmethods.csv \
+               --genome mito/genome_assemblies.csv -o mito/methods_final.csv
+```
+
+## 属 / 科归属检测（g2t-attrib，实验性）
+
+六种方法各写一个子目录（`OUT/M1_kmer/` … `OUT/M6_placement_au/`），结果位置固定。接口可能还会改。
+
+```bash
+g2t-attrib prepare -o attrib -i gb/markers --g2t out   # input/queries.csv + query_<gene>.fasta
+g2t-attrib <kmer|tree|blast|blasttop|blastlca|pdist|place> -o attrib ...   # 各方法参数见 g2t-attrib <子命令> --help
+g2t-attrib compare -o attrib                          # 汇总所有已运行方法：per_sequence_table.csv
+g2t-attrib check -o attrib                            # 检查输出目录结构
+```
 
 ## 输出文件说明
 

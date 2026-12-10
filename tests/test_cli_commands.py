@@ -34,6 +34,19 @@ def test_overview_lists_all_commands(argv, capsys):
     assert "ete3" not in out.out + out.err
 
 
+@pytest.mark.parametrize("doc", ["README.md", "USAGE.md", "USAGE.en.md"])
+def test_docs_list_every_command(doc):
+    """Every command appears in the module tables of the manuals (5 were missing until 2026-12-10)."""
+    text = (ROOT / doc).read_text(encoding="utf-8")
+    missing = [f"g2t-{name}" for name, *_ in _cli.COMMANDS if name != "run" and f"`g2t-{name}`" not in text]
+    assert not missing, f"{doc} does not mention {missing}"
+
+
+def test_attrib_is_marked_experimental():
+    summary = {name: s for name, _fn, _g, s in _cli.COMMANDS}["attrib"]
+    assert "experimental" in summary
+
+
 def test_subcommand_dispatches_to_its_entry(monkeypatch):
     seen = {}
     monkeypatch.setattr(_cli, "main_download", lambda argv: seen.setdefault("argv", argv) and 0)

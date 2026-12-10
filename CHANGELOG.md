@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### 文档：按功能模块重组命令说明（2026-12-10）
+- 命令分为六个模块：A 获取数据、B 标本 × 基因矩阵、C 标注核验、D 归属检测与去污、E 人工校正、F 线粒体基因组与文献方法报告。`g2t --help`（`_cli.COMMANDS`）、README「What it does」、USAGE.md「功能模块」、USAGE.en.md「Modules」四处分组一致，并给出两条主线的调用顺序。只改帮助分组和顺序，命令名、参数和行为不变；`docs/CLI_REFERENCE.md` 由 `scripts/make_cli_reference.py` 重新生成。
+- 补上此前 README / USAGE 未提到的 `g2t-sra`、`g2t-litmethods`、`g2t-genome`、`g2t-methods`、`g2t-attrib`；USAGE 新增「测序方法溯源」和「属 / 科归属检测」两节。
+- `g2t-attrib` 标为实验性（experimental）：六种方法 M1–M6 的输出结构和接口可能还会调整。
+- 更正 README：`g2t` 默认运行步骤 1、2、2b、3、3b、4、5（原写 1–4）。
+- 测试 `tests/test_cli_commands.py::test_docs_list_every_command`：每个命令必须出现在 README、USAGE.md、USAGE.en.md 中，防止新命令再漏写文档。
+
 ### g2t-screen --tree：树文件 tip 标签改为 科|种|登录号（2026-12-03）
 - `<基因>.tre` 的 tip 标签由纯登录号改为 `科|学名|登录号`（如 `Opheliidae|Ophelia_translucens|PX620130.1`），直接看树即可判断类群归属；仅登录号的树另存为 `<基因>.acc.tre`。判定逻辑不变（本来就用科/属信息）。`phylo.tip_label`、`phylo.label_tree`，测试 `tests/test_phylo.py::test_label_tree_family_organism_accession`。
 
