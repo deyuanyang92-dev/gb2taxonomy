@@ -421,6 +421,8 @@ g2t-methods    mito/mitostats.csv --sra mito/sra_runs.csv --lit mito/litmethods.
                --genome mito/genome_assemblies.csv -o mito/methods_final.csv
 ```
 
+- `g2t-sra` 批量查 ENA：run 号每 50 个一次，BioSample 每 20 个一次（URL 约 2 KB）。某批断网时，这批记录的 `note` 写 `lookup failed: <错误>`，其余照常输出，退出码为 1；已查到的结果都在缓存里，重跑同一命令只补查失败项。ENA 确实没有 run 的 BioSample 也缓存（空结果，30 天后重查）。
+
 ## 属 / 科归属检测（g2t-attrib，实验性）
 
 六种方法各写一个子目录（`OUT/M1_kmer/` … `OUT/M6_placement_au/`），结果位置固定。接口可能还会改。

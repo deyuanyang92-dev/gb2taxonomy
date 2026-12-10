@@ -431,6 +431,8 @@ g2t-methods    mito/mitostats.csv --sra mito/sra_runs.csv --lit mito/litmethods.
                --genome mito/genome_assemblies.csv -o mito/methods_final.csv
 ```
 
+- `g2t-sra` queries ENA in batches: 50 run accessions or 20 BioSamples per request (URL about 2 KB). When a batch fails on the network its records get `note` = `lookup failed: <error>`, the rest are written as usual and the exit code is 1; everything found is cached, so rerunning the same command asks only for what failed. A BioSample with no runs in ENA is cached as empty (asked again after 30 days).
+
 ## Genus / family attribution checks (g2t-attrib, experimental)
 
 Each of the six methods writes its own sub-directory (`OUT/M1_kmer/` … `OUT/M6_placement_au/`), so a result is always in a known place. The interface may still change.

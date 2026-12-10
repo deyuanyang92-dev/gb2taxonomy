@@ -2,6 +2,12 @@
 
 ## 未发布
 
+### g2t-sra：批量查询、断网不中断、可续查（2026-12-10）
+- 原来每条记录单独查一次 ENA（环节动物 128 条记录 = 128 次串行请求），网络异常没有捕获，缓存每 100 条才写一次：2026-12-10 实测跑约 14 分钟后遇到一次 `SSL: UNEXPECTED_EOF_WHILE_READING`，命令退出，CSV 和缓存都没写出。
+- 现在先收集全部 run 号，每 50 个一次查询；再收集全部 BioSample，每 20 个一次（`sample_accession` / `secondary_sample_accession` 映射回各 BioSample）。每批查完保存缓存，`finally` 兜底保存。
+- 一批断网（重试后仍失败）时，这批记录写 `note="lookup failed: ..."` 并继续；有失败时退出码为 1，终端提示重跑同一命令即可补查。ENA 确实无 run 的 BioSample 缓存为空列表，重跑跳过；失败批次不缓存。终端汇总新增 ENA 请求次数。输出列不变。
+- 测试：`tests/test_sramap.py::test_build_batches_requests`、`::test_network_failure_is_isolated_and_resumed`、`::test_main_exit_code_on_failure`。
+
 ### g2t-mitostats：新增 bioproject、sra_other、raw_data_status 三列（2026-12-10）
 - `bioproject`：DBLINK 中的 BioProject 号（`PRJ[NED][AB]\d+`），紧跟 `biosample` 列。
 - `sra_other`：DBLINK 与 COMMENT 中的 SRA 实验号和研究号（`[SED]R[XP]\d{6,}`），紧跟 `sra_runs` 列。此前只写了 SRX / SRP 而没写 run 号的记录，`sra_runs` 为空，数据来源丢失。`sra_runs` 仍只收 run 号（`[SED]RR\d{6,}`）。
