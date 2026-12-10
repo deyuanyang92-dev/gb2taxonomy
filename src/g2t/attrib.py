@@ -194,13 +194,13 @@ def blast_summary(
     tot = sum(w) or 1.0
     lca: list[str] = []
     for d in range(max((len(x) for x in lin), default=0)):
-        c: collections.Counter[str] = collections.Counter()
+        c: dict[str, float] = collections.defaultdict(float)
         for x, wi in zip(lin, w):
             if len(x) > d and len(x) > 1:
                 c[x[d]] += wi
         if not c:
             break
-        taxon, v = c.most_common(1)[0]
+        taxon, v = max(c.items(), key=lambda kv: kv[1])  # first max = Counter.most_common tie order
         if v / tot < LCA_SHARE:
             break
         lca.append(taxon)
