@@ -17,10 +17,10 @@
 | 模块 | 类型 | 做法 / 已有实现 |
 |---|---|---|
 | E1 在线 BLAST | 外部参考 | blast2metadata（/root/github/Temp_scripts/blast2metadata）blast2topN2metadata 模式，多条合并一次提交 core_nt，得 topN + 元数据 |
-| E2 加权 LCA | 外部参考 | g2t blastcheck.py:4,346（MEGAN/BASTA 式，取 bitscore 在最佳值 2% 以内的命中）；相似度 <85% 的门/纲冲突记为 DISTANT（BUGS.md:239） |
+| E2 加权 LCA | 外部参考 | g2t blastcheck.py:4,346（MEGAN/BASTA 式，取 bitscore 在最佳值 2% 以内的命中）；相似度 <85% 的门/纲冲突记为 DISTANT（docs/notes/BUGS.md:239） |
 | E3 半段 BLAST（嵌合体） | 外部参考 | ≥400 bp 的序列切两半，与 E1 同批提交，比较两半的 LCA |
 | E4 元数据核对 | 外部参考 | 最佳命中是否同一研究、同一批次（blastcheck same_batch），避免自我支持 |
-| E5 数据集内自比对 | 内部 | 每个基因用自己的序列建库，去掉自身命中，看最近邻落在哪个属（ds_* 列，BUGS.md:283） |
+| E5 数据集内自比对 | 内部 | 每个基因用自己的序列建库，去掉自身命中，看最近邻落在哪个属（ds_* 列，docs/notes/BUGS.md:283） |
 | E6 k-mer | 内部 | g2t-screen 默认（screen.py:152） |
 | E7 科级树 | 内部 | g2t-screen --tree（phylo.py:283,507），加近缘科作背景 |
 | E8 属内长枝 + p-distance | 内部 | mafft 比对后要求重叠 ≥100 位；shrink + p_min/属中位数（intra_metrics.json 已有 n≥6 组） |

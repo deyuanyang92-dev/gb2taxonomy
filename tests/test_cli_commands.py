@@ -73,7 +73,8 @@ def _run_kwargs(monkeypatch, argv):
 
 
 @pytest.mark.parametrize("prefix", [[], ["run"]])
-def test_new_and_old_option_spellings_agree(monkeypatch, prefix):
+def test_new_and_old_option_spellings_agree(monkeypatch, tmp_path, prefix):
+    monkeypatch.chdir(tmp_path)  # "-o out" is relative; the CLI writes out/g2t-run.log into cwd
     base = [*prefix, "-i", "a.gb", "-o", "out", "--quiet"]
     new = _run_kwargs(
         monkeypatch,

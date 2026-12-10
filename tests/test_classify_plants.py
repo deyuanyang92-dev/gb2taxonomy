@@ -181,16 +181,13 @@ def test_mito_rrn26_not_put_in_nuclear_28s():
     assert "28s" not in recheck_match_row(row, MatchConfig())["gene_type"].split(",")
 
 
-def test_animal_18s_titled_mitochondrial_keeps_gene_and_is_flagged():
+def test_animal_18s_titled_mitochondrial_keeps_gene_and_is_flagged(tmp_path):
     """Phyllodocida KT270941 '18S ribosomal RNA gene, partial sequence; mitochondrial': a submitter's slip."""
-    import tempfile
-    from pathlib import Path
-
     import pandas as pd
 
     from g2t.classify import classify
 
-    d = Path(tempfile.mkdtemp())
+    d = tmp_path
     (d / "final.csv").write_text(
         "LocusID,ACCESSION,Definition,Length,organelle,MoleculeType,Topology,Taxonomy\n"
         'KT270941.1,KT270941,"Namalycastis abiuma isolate TRL423 18S ribosomal RNA gene, partial sequence; '
