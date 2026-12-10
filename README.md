@@ -53,7 +53,7 @@ Line 2  download --mitogenome --header-only → mitostats → cite / sra / litme
 | **E. Manual correction** | `g2t-curate` (step 6) | matrix + your table → corrected matrix with a change log | fix coordinates, names, references |
 | **F. Mitogenome and literature reports** | `g2t-mitostats` | mitogenome records → tables, thesis-style figures, interactive HTML report | how were the mitogenomes of a clade sequenced and assembled, and where were they published? |
 | | `g2t-cite` | records marked "Unpublished" → their papers on Crossref | complete the journal information |
-| | `g2t-sra` | `mitostats.csv` → the raw SRA/ENA runs behind each mitogenome (`sra_runs.csv`) | which reads, platform and library strategy |
+| | `g2t-sra` | `-t TAXON` or `mitostats.csv` → the raw SRA/ENA runs, BioProject and BioSample behind each mitogenome, no download | which mitogenomes have reads, platform and library strategy |
 | | `g2t-litmethods` | `mitostats.csv` → platform and assembler from the paper's Methods (Europe PMC full text) | fill methods GenBank does not record (suggested values, check by hand) |
 | | `g2t-genome` | `mitostats.csv` → nuclear genome assembly (GCA) of the same BioSample and its methods | background for DToL / ERGA records; never used as the mitogenome assembler |
 | | `g2t-methods` | mitostats + sra + litmethods (+ genome) → `methods_final.csv`, each value with its source | one methods table: record > SRA > paper |

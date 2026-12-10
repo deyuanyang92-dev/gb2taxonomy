@@ -34,7 +34,7 @@ Line 2  download --mitogenome --header-only → mitostats → cite / sra / litme
 | E. Manual correction | `g2t-curate` | step 6: correct the matrix from your own table, with a change log |
 | F. Mitogenome and literature reports | `g2t-mitostats` | sequencing technology, assembly programs and publications: tables, figures, interactive HTML report |
 | | `g2t-cite` | find the papers of records still marked Unpublished (Crossref) |
-| | `g2t-sra` | the raw SRA/ENA runs behind each mitogenome (`sra_runs.csv`) |
+| | `g2t-sra` | download-free survey of the raw SRA/ENA runs, BioProject and BioSample behind mitogenomes (`-t TAXON` or `mitostats.csv`) |
 | | `g2t-litmethods` | platform and assembler from the paper's Methods (Europe PMC full text; suggested values, check by hand) |
 | | `g2t-genome` | nuclear genome assembly of the same BioSample and its methods; background only, never used as the mitogenome assembler |
 | | `g2t-methods` | merge record, SRA and paper methods into `methods_final.csv`, each value with its source (record > SRA > paper) |
@@ -393,7 +393,7 @@ g2t-mitostats -i gb/mitogenome-header -o mito --citations mito/cite.xlsx
 ```
 
 - Output: `mitostats.csv` (one row per record, raw text next to the normalised value), counts by year / assembler / journal, a cumulative area chart and an alluvial figure (PNG/PDF), and a single-file offline interactive report.
-- Data-source columns of `mitostats.csv` (from DBLINK / COMMENT, `; `-separated): `biosample`, `bioproject`, `sra_runs` (run accessions SRR/ERR/DRR only) and `sra_other` (SRA experiment SRX/ERX/DRX and study SRP/ERP/DRP accessions). `g2t-sra` looks up only `sra_runs`, falling back to the BioSample; it never expands `bioproject` or `sra_other`, because one project or study mixes specimens.
+- Data-source columns of `mitostats.csv` (from DBLINK / COMMENT, `; `-separated): `biosample`, `bioproject`, `sra_runs` (run accessions SRR/ERR/DRR only) and `sra_other` (SRA experiment SRX/ERX/DRX and study SRP/ERP/DRP accessions; `sra_experiments` / `sra_studies` hold the two separately, `refseq_source` names the original record of an `NC_` copy). `g2t-sra` looks up `sra_runs` first, then `sra_experiments` (SRX), then the BioSample; `bioproject` and SRA study accessions are expanded only with `--expand-projects`, by the record's own taxid and marked `inferred`, because one project or study mixes specimens.
 - `raw_data_status` grades the link to raw reads, strongest first: `raw` (run accessions) > `sra_other` (SRA experiment / study) > `biosample_only` (BioSample only; `g2t-sra` can look up that specimen's runs) > `project_only` (an author's BioProject only) > `none`. The RefSeq umbrella project `PRJNA927338`, attached to every `NC_` record, does not count as a project.
 - Rules (`src/g2t/data/mito_methods.yaml`): a long-read platform → Long-read (hybrid assemblies included); else an NGS platform → NGS; else Sanger. **Records without an Assembly-Data comment are Unknown, not Sanger.** Year = publication year, else submission year, else record creation year (`year_source`).
 - `g2t-cite` tiers: high / medium go to sheet *Curate* of `cite.xlsx` (input for `g2t-curate -u` and `g2t-mitostats --citations`); "check" rows are yellow in sheet *Candidates* and need a look.
@@ -424,14 +424,21 @@ Dictionary suggestions (`--suggest-dict`): the gene wordings of titles of record
 All four read the `mitostats.csv` written by `g2t-mitostats`. Lookups are cached (default `<out>.cache.json`), so a re-run queries only new records; `--limit N` runs a pilot.
 
 ```bash
-g2t-sra        mito/mitostats.csv -o mito/sra_runs.csv
+g2t-sra        mito/mitostats.csv -o mito/sra_runs.csv      # or download-free: g2t-sra -t Annelida --expand-projects -o sra_out/
 g2t-litmethods mito/mitostats.csv -o mito/litmethods.csv
 g2t-genome     mito/mitostats.csv -o mito/genome_assemblies.csv
 g2t-methods    mito/mitostats.csv --sra mito/sra_runs.csv --lit mito/litmethods.csv \
                --genome mito/genome_assemblies.csv -o mito/methods_final.csv
 ```
 
-- `g2t-sra` queries ENA in batches: 50 run accessions or 20 BioSamples per request (URL about 2 KB). When a batch fails on the network its records get `note` = `lookup failed: <error>`, the rest are written as usual and the exit code is 1; everything found is cached, so rerunning the same command asks only for what failed. A BioSample with no runs in ENA is cached as empty (asked again after 30 days).
+- `g2t-sra` is a download-free survey of which mitogenomes have raw sequencing data (run, BioProject, BioSample accessions). Input, one of: `-t TAXON` (the mitogenome GenBank headers are read into memory, nothing is written), `-i DIR_OR_CSV`, or the older positional `mitostats.csv` (output still defaults to `sra_runs.csv`).
+  - Per record, strongest evidence first: the run accessions on the record > the record's SRX experiment > the runs ENA holds for its BioSample (the specimen). These are `tier=high` and never capped. `link` says where they came from (`record` / `biosample`); `run_link` says which was used (`run` / `experiment` / `biosample`).
+  - `--expand-projects`: a record that still has no run gets the runs of its BioProject / SRA study that ENA files under **the record's own taxid**, `tier=inferred` (a project mixes specimens, so check before use). A record with more than `--max-runs-per-record` (default 20) inferred runs gets none, with `note` = `record_too_many_runs`. The RefSeq umbrella project `PRJNA927338` is ignored.
+  - `--unmined` (needs `-t`): species with WGS/WGA reads in ENA but no GenBank mitogenome, written to `unmined_species.csv`. If ENA returns more than `--unmined-max` rows (default 500000) the result is flagged incomplete.
+  - `--count-only` (needs `-t`) only counts records, nothing is downloaded; `--no-ena` stops after the GenBank-side summary. The summary reports the number of RefSeq `NC_` copies and the distinct records.
+  - `-o`: `FILE.csv` writes one table of runs; a directory (or a name not ending in `.csv`) gets `records.csv`, `runs.csv` (+ `unmined_species.csv` with `--unmined`) and the ENA cache. With `-t` / `-i` and no `-o` only the summary is printed.
+  - Requests: one POST per 200 accessions, 3 in parallel (`--workers`). When a batch fails on the network (after retries) its records get `note` = `lookup failed: <error>`, the rest are written as usual and the exit code is 1; everything found is cached, so rerunning the same command asks only for what failed. An ENA error page (HTTP 200 that is not a table) counts as a failure, never as "no runs". A BioSample with no runs in ENA is cached as empty (asked again after 30 days); `--refresh` ignores the cache.
+  - A run named on the record but unknown to ENA keeps its accession with `ena_missing=yes`. New columns are appended after the old ones: `tier`, `link`, `ena_missing`, `taxid`, `ena_taxid`.
 
 ## Genus / family attribution checks (g2t-attrib, experimental)
 

@@ -758,18 +758,46 @@ examples:
 ## g2t-sra
 
 ```text
-usage: g2t-sra [-h] [-o OUT] [--limit LIMIT] [--cache CACHE] table
+usage: g2t-sra [-h] [-t TAXON] [-i INPUT] [-o OUT] [--count-only] [--no-ena]
+               [--expand-projects] [--unmined] [--unmined-max UNMINED_MAX]
+               [--limit LIMIT] [--max-runs-per-record MAX_RUNS_PER_RECORD]
+               [--workers WORKERS] [--cache CACHE] [--refresh]
+               [table]
 
 Mitogenome accession -> the raw SRA/ENA runs behind it (g2t-sra).
 
 positional arguments:
-  table          mitostats.csv from g2t-mitostats
+  table                 mitostats.csv from g2t-mitostats (the older way; same
+                        as -i)
 
 options:
-  -h, --help     show this help message and exit
-  -o, --out OUT
-  --limit LIMIT  only the first N records with runs / BioSample (pilot)
-  --cache CACHE  JSON cache (default: <out>.cache.json)
+  -h, --help            show this help message and exit
+  -t, --taxon TAXON     NCBI taxon (name or taxid): mitogenome headers are
+                        fetched into memory
+  -i, --input INPUT     header-only download directory (g2t-download --header-
+                        only) or mitostats.csv
+  -o, --out OUT         FILE.csv: one table of runs; a directory (or a name
+                        without .csv): records.csv, runs.csv (+
+                        unmined_species.csv). Without -o with -t / -i only the
+                        summary is printed; the positional form writes
+                        sra_runs.csv
+  --count-only          with -t: only count the mitogenomes (no download)
+  --no-ena              GenBank side only (records and raw_data_status), no
+                        ENA
+  --expand-projects     records without runs also get the runs of their
+                        BioProject / SRA study under the record's taxon (tier
+                        inferred)
+  --unmined             with -t: species with WGS/WGA reads in ENA but no
+                        mitogenome
+  --unmined-max UNMINED_MAX
+                        cap on ENA rows read by --unmined (0 = no cap)
+  --limit LIMIT         only the first N records (pilot)
+  --max-runs-per-record MAX_RUNS_PER_RECORD
+                        inferred runs: more than this = skipped, flagged
+  --workers WORKERS     parallel requests
+  --cache CACHE         JSON cache of ENA answers (default: next to -o, else
+                        ~/.cache/g2t/sra_ena.json)
+  --refresh             ignore cached ENA answers
 ```
 
 ## g2t-litmethods

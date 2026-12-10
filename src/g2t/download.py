@@ -24,7 +24,7 @@ import time
 import urllib.parse
 import urllib.request
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, timedelta
@@ -485,6 +485,87 @@ def _acc_list(term: str, total: int, delay: float, workers: int, what: str = "")
             if what and len(pfuts) > 1 and (k % step == 0 or k == len(pfuts)):
                 log.info("%s: page %d/%d", what, k, len(pfuts))
     return list(dict.fromkeys(a for p in sorted(pages) for a in pages[p]))
+
+
+# ------------------------------------------------------------------ in-memory header stream (g2t-sra -t)
+
+HEADER_BATCH = 200  # records per efetch of the header stream
+
+
+class HeaderFetchError(RuntimeError):
+    """Some header batches failed after the retries; ``.failed`` lists their accession.versions."""
+
+    def __init__(self, failed: list[str]):
+        super().__init__(f"{len(failed)} records could not be fetched from NCBI")
+        self.failed = failed
+
+
+@dataclass
+class HeaderSet:
+    """Mitogenome headers of a taxon held in memory (nothing is written to disk)."""
+
+    taxid: str
+    name: str
+    accessions: list[str]
+    texts: list[str]  # GenBank text per batch, in accession order
+    failed: list[str]  # accession.versions of batches that failed
+    summaries: dict[str, dict[str, str]]  # accession.version -> length / create_date / taxid (esummary)
+    summary_missing: int = 0  # records esummary did not return
+
+
+def mitogenome_term(taxid: str) -> str:
+    """Same Entrez query as ``g2t-download --mitogenome --header-only`` (RefSeq NC_ records included)."""
+    return build_query(taxid, DownloadOptions(mitogenome=True, header_only=True))[0]
+
+
+def count_mitogenomes(taxon: str) -> tuple[str, str, int, int]:
+    """(taxid, name, mitogenomes, RefSeq copies among them): two esearch counts, nothing downloaded."""
+    setup_entrez()
+    tid, name, _rank, _lin = resolve_taxon(taxon)
+    term = mitogenome_term(tid)
+    return tid, name, count(term), count(term + " AND refseq[filter]")
+
+
+def iter_header_batches(
+    accs: list[str], workers: int = 3, delay: float = 0.34, batch: int = HEADER_BATCH
+) -> Iterator[tuple[int, list[str], str | None]]:
+    """Header-only GenBank text of ``accs``, ``batch`` records per request, as (index, ids, text or None) in
+    completion order. None = the batch failed after the retries (the caller records it, never drops it silently)."""
+    parts = [accs[i : i + batch] for i in range(0, len(accs), batch)]
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
+        futs = {}
+        for k, part in enumerate(parts):
+            futs[ex.submit(_fetch_batch, part, True)] = k
+            time.sleep(delay)
+        for fu in as_completed(futs):
+            ids, txt = fu.result()
+            yield futs[fu], ids, txt
+
+
+def fetch_mitogenome_headers(taxon: str, workers: int = 3) -> HeaderSet:
+    """Mitogenome headers of a taxon straight into memory, plus esummary length / create_date so the table has the
+    same fields as one read from a ``g2t-download --header-only`` directory. Failed batches are listed, not dropped."""
+    delay = setup_entrez()
+    tid, name, _rank, _lin = resolve_taxon(taxon)
+    accs = _acc_list(mitogenome_term(tid), count(mitogenome_term(tid)), delay, workers)
+    by_idx: dict[int, str] = {}
+    failed: list[str] = []
+    for k, ids, txt in iter_header_batches(accs, workers, delay):
+        if txt is None:
+            failed += ids
+        else:
+            by_idx[k] = txt
+    docs, missing = _esummary(accs, 200, delay, workers)
+    summ: dict[str, dict[str, str]] = {}
+    for d in docs:
+        a = str(d.get("AccessionVersion", ""))
+        summ[a] = {
+            "accession": a,
+            "length": str(int(d.get("Length", 0))),
+            "create_date": str(d.get("CreateDate") or "").replace("/", "-"),
+            "taxid": str(int(d.get("TaxId", 0))),
+        }
+    return HeaderSet(tid, name, accs, [by_idx[k] for k in sorted(by_idx)], failed, summ, missing)
 
 
 SINCE_MARGIN_DAYS = 3  # NCBI may index records a few days after their modification date

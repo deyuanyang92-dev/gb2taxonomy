@@ -32,7 +32,7 @@ g2t 有六个模块，分两条主线。主线 1 构建并检查标本 × 基因
 | E 人工校正 | `g2t-curate` | 步骤 6：按你自己的表校正矩阵，并输出改动记录 |
 | F 线粒体基因组与文献方法报告 | `g2t-mitostats` | 统计测序技术、组装软件和发表情况，输出表格、图和交互式 HTML 报告 |
 | | `g2t-cite` | 在 Crossref 上查找标为 Unpublished 的记录已发表的论文 |
-| | `g2t-sra` | 每个线粒体基因组对应的原始 SRA/ENA run（`sra_runs.csv`） |
+| | `g2t-sra` | 免下载盘点线粒体基因组的原始 SRA/ENA run、BioProject、BioSample（`-t 类群` 或 `mitostats.csv`） |
 | | `g2t-litmethods` | 从论文 Methods（Europe PMC 全文）抽取测序平台和组装软件（建议值，需人工确认） |
 | | `g2t-genome` | 同一 BioSample 的核基因组组装及其方法，仅作背景，不当作线粒体组装软件 |
 | | `g2t-methods` | 合并记录、SRA、论文三处方法为 `methods_final.csv`，每个值注明来源（记录 > SRA > 论文） |
@@ -384,7 +384,7 @@ g2t-mitostats -i gb/mitogenome-header -o mito --citations mito/cite.xlsx
 ```
 
 - 输出：`mitostats.csv`（每条记录一行，原文与归类并排）、按年 / 组装软件 / 期刊的计数表、累计面积图和冲积图（PNG/PDF）、单文件离线交互报告。
-- `mitostats.csv` 中的数据来源列（取自 DBLINK / COMMENT，多值以 `; ` 分隔）：`biosample`、`bioproject`、`sra_runs`（只收 run 号 SRR/ERR/DRR）、`sra_other`（SRA 实验号 SRX/ERX/DRX 与研究号 SRP/ERP/DRP）。`g2t-sra` 只按 `sra_runs` 查 ENA，没有时退回 BioSample；不用 `bioproject` 和 `sra_other` 反查 run，因为一个项目或研究会混入多个标本。
+- `mitostats.csv` 中的数据来源列（取自 DBLINK / COMMENT，多值以 `; ` 分隔）：`biosample`、`bioproject`、`sra_runs`（只收 run 号 SRR/ERR/DRR）、`sra_other`（SRA 实验号 SRX/ERX/DRX 与研究号 SRP/ERP/DRP，另有 `sra_experiments` / `sra_studies` 两列把二者分开，`refseq_source` 标出 `NC_` 复本对应的原记录）。`g2t-sra` 先按 `sra_runs` 查 ENA，没有时用 `sra_experiments`（SRX），再没有退回 BioSample；`bioproject` 和 SRA 研究号只在 `--expand-projects` 下按「同一 taxid」展开，结果标为 `inferred`，因为一个项目或研究会混入多个标本。
 - `raw_data_status` 列按证据强弱标出有无原始数据：`raw`（有 run 号）> `sra_other`（有 SRA 实验 / 研究号）> `biosample_only`（只有 BioSample，可用 `g2t-sra` 按标本查 run）> `project_only`（只有作者的 BioProject）> `none`。RefSeq `NC_` 记录统一挂的伞形项目 `PRJNA927338` 不算项目号，只有它时记为 `none`。
 - 规则（`src/g2t/data/mito_methods.yaml`）：有三代平台记为 Long-read（含混合组装），否则有二代平台记为 NGS，否则 Sanger；**没有 Assembly-Data 注释的记为 Unknown，不当作 Sanger**。年份 = 发表年，否则提交年，否则建档年（`year_source` 列）。
 - `g2t-cite` 分级：high / medium 进入 `cite.xlsx` 的 *Curate* 页（可直接给 `g2t-curate -u` 和 `g2t-mitostats --citations`），check 行在 *Candidates* 页标黄，需人工确认。
@@ -414,14 +414,21 @@ g2t-verify -i gb/markers --g2t out -o verify
 输入都是 `g2t-mitostats` 输出的 `mitostats.csv`。查询结果带缓存（默认 `<out>.cache.json`），重跑只查新增；`--limit N` 先试少量记录。
 
 ```bash
-g2t-sra        mito/mitostats.csv -o mito/sra_runs.csv
+g2t-sra        mito/mitostats.csv -o mito/sra_runs.csv      # 或免下载：g2t-sra -t Annelida --expand-projects -o sra_out/
 g2t-litmethods mito/mitostats.csv -o mito/litmethods.csv
 g2t-genome     mito/mitostats.csv -o mito/genome_assemblies.csv
 g2t-methods    mito/mitostats.csv --sra mito/sra_runs.csv --lit mito/litmethods.csv \
                --genome mito/genome_assemblies.csv -o mito/methods_final.csv
 ```
 
-- `g2t-sra` 批量查 ENA：run 号每 50 个一次，BioSample 每 20 个一次（URL 约 2 KB）。某批断网时，这批记录的 `note` 写 `lookup failed: <错误>`，其余照常输出，退出码为 1；已查到的结果都在缓存里，重跑同一命令只补查失败项。ENA 确实没有 run 的 BioSample 也缓存（空结果，30 天后重查）。
+- `g2t-sra` 不下载序列，快速盘点哪些线粒体基因组有原始测序数据（run、BioProject、BioSample 号）。输入三选一：`-t 类群`（线粒体基因组的 GenBank 头部直接读进内存，不落盘）、`-i 目录或 mitostats.csv`、位置参数 `mitostats.csv`（旧用法，输出仍默认 `sra_runs.csv`）。
+  - 每条记录按证据从强到弱取 run：记录自带的 run 号 > 记录自带的 SRX 实验号 > ENA 里该 BioSample（标本）下的 run。这些都是 `tier=high`，不设上限。`link` 列标出来源（`record` / `biosample`），`run_link` 列标出用的是 `run` / `experiment` / `biosample`。
+  - `--expand-projects`：仍没有 run 的记录，取它的 BioProject / SRA 研究下、ENA 登记为**该记录同一 taxid** 的 run，`tier=inferred`（项目会混入多个标本，用前要核对）。每条记录超过 `--max-runs-per-record`（默认 20）个推断 run 时一个都不收，`note` 写 `record_too_many_runs`。RefSeq 伞形项目 `PRJNA927338` 不参与。
+  - `--unmined`（要配 `-t`）：ENA 有 WGS/WGA 数据、GenBank 还没有线粒体基因组的物种，写 `unmined_species.csv`。ENA 读取超过 `--unmined-max`（默认 50 万行）时提示结果不完整。
+  - `--count-only`（要配 `-t`）只数记录，不下载；`--no-ena` 只做 GenBank 一侧的汇总。终端汇总会给出 `NC_` RefSeq 复本数和去重后的记录数。
+  - `-o`：`文件.csv` 写一张 run 表；目录（或不以 `.csv` 结尾的名字）写 `records.csv`、`runs.csv`（加 `--unmined` 时另写 `unmined_species.csv`）和 ENA 缓存。用 `-t` / `-i` 且不给 `-o` 时只打印汇总。
+  - 请求：每 200 个编号一次 POST，3 路并行（`--workers`）。某批断网（重试后仍失败）时，这批记录的 `note` 写 `lookup failed: <错误>`，其余照常输出，退出码为 1；已查到的结果都在缓存里，重跑同一命令只补查失败项。ENA 返回错误页（HTTP 200 但不是表格）按失败处理，不当作「没有 run」。ENA 确实没有 run 的 BioSample 缓存为空结果（30 天后重查）；`--refresh` 忽略缓存。
+  - 记录自带但 ENA 查不到的 run 保留原号，`ena_missing=yes`。输出在原有各列之后追加 `tier`、`link`、`ena_missing`、`taxid`、`ena_taxid`。
 
 ## 属 / 科归属检测（g2t-attrib，实验性）
 

@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### g2t-sra：免下载快查原始数据（取代 g2t-mitosurvey 原型），单一真相源（2026-12-10）
+- `g2t-sra -t 类群`：线粒体基因组的 GenBank 头部直接读进内存（`download.fetch_mitogenome_headers`，复用 `setup_entrez`），经 `mitostats.build_table_from_records` 得到与目录输入相同的表；也可用 `-i 目录|mitostats.csv`，旧的位置参数用法不变。新增 `--count-only`、`--no-ena`、`--expand-projects`、`--unmined`、`--max-runs-per-record`、`--workers`、`--refresh`；`-o` 可为 `.csv` 文件或目录。
+- run 来源按证据从强到弱：记录自带 run > SRX 实验号 > BioSample 下的 run（`tier=high`，不设上限）；`--expand-projects` 对仍无 run 的记录取 BioProject / SRA 研究下、ENA 登记为同一 taxid 的 run（`tier=inferred`，服务端 `(study AND tax_eq)` 配对查询，超限批次降级为逐对查询，超过上限的记录标 `record_too_many_runs`）。
+- 查询改为每 200 个编号一次 POST、3 路并行；ENA 返回 HTML 错误页（HTTP 200）按失败处理；ENA 偶尔对大批次只返回部分行（实测 372 个 run 中 60 个静默缺失），缺失的 run 会再问一轮才算未知；缓存键独立（`x:sra1:`），旧版缓存条目自动失效。输出在原有列之后追加 `tier`、`link`、`ena_missing`、`taxid`、`ena_taxid`。
+- `g2t-mitostats` 新增 `sra_experiments`、`sra_studies`（把 `sra_other` 拆开，旧列不变）、`refseq_source`（NC_ 复本对应的原记录）、`assembly`。
+- 测试：`tests/test_sramap.py`（重写，15 项）、`tests/test_download_headers.py`、`tests/test_mitostats.py::test_sra_experiments_studies_split_and_memory_stream`。
+
 ### g2t-sra：批量查询、断网不中断、可续查（2026-12-10）
 - 原来每条记录单独查一次 ENA（环节动物 128 条记录 = 128 次串行请求），网络异常没有捕获，缓存每 100 条才写一次：2026-12-10 实测跑约 14 分钟后遇到一次 `SSL: UNEXPECTED_EOF_WHILE_READING`，命令退出，CSV 和缓存都没写出。
 - 现在先收集全部 run 号，每 50 个一次查询；再收集全部 BioSample，每 20 个一次（`sample_accession` / `secondary_sample_accession` 映射回各 BioSample）。每批查完保存缓存，`finally` 兜底保存。

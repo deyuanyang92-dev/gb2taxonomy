@@ -386,8 +386,31 @@ def _records(files: list[Path]) -> Iterator[Any]:
                 yield from SeqIO.parse(fh, "genbank")
 
 
+def records_from_text(text: str) -> Iterator[Any]:
+    """Records of GenBank text held in memory (e.g. the header stream of g2t-sra -t); same parser as _records."""
+    import io
+    import warnings
+
+    from Bio import BiopythonParserWarning, SeqIO
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", BiopythonParserWarning)
+        yield from SeqIO.parse(io.StringIO(text), "genbank")
+
+
+_SRA_EXP = re.compile(r"\b[SED]RX\d{6,}\b")
+_SRA_STUDY = re.compile(r"\b[SED]RP\d{6,}\b")
+_GCA = re.compile(r"\bGC[AF]_\d{9}(?:\.\d+)?\b")
+
+
+def split_sra_other(sra_oth: str) -> tuple[str, str]:
+    """``sra_other`` (experiments and studies together) -> ("; "-joined [SED]RX, "; "-joined [SED]RP). Lets an
+    older mitostats.csv without the separate columns be used."""
+    return "; ".join(_SRA_EXP.findall(sra_oth or "")), "; ".join(_SRA_STUDY.findall(sra_oth or ""))
+
+
 def _record_row(rec: Any, summary: dict[str, str]) -> dict[str, Any]:
-    from g2t._extract.parse import extract_assembly_from_record
+    from g2t._extract.parse import extract_assembly_from_record, parse_refseq_source
 
     asm, _src = extract_assembly_from_record(rec)
     asm = asm or {}
@@ -440,6 +463,8 @@ def _record_row(rec: Any, summary: dict[str, str]) -> dict[str, Any]:
         "sra_runs": "; ".join(sra_runs(rec.dbxrefs, comment)),
         "sra_other": "; ".join(sra_other(rec.dbxrefs, comment)),
     }
+    sra_exp, sra_study = split_sra_other(links["sra_other"])
+    refseq_source = parse_refseq_source(comment) if rec.id.startswith("NC_") and "REFSEQ" in comment.upper() else ""
     return {
         "accession": rec.id,
         "organism": rec.annotations.get("organism", ""),
@@ -470,6 +495,10 @@ def _record_row(rec: Any, summary: dict[str, str]) -> dict[str, Any]:
             links["sra_runs"], links["sra_other"], links["biosample"], links["bioproject"]
         ),
         "genome_coverage": asm.get("Genome Coverage", ""),
+        "refseq_source": refseq_source,
+        "sra_experiments": sra_exp,
+        "sra_studies": sra_study,
+        "assembly": "; ".join(dict.fromkeys(_GCA.findall(" ".join(rec.dbxrefs) + " " + comment))),
         "has_assembly_data": bool(asm),
         **pub,
         "journal_raw": first[0] or "",
@@ -484,10 +513,22 @@ def build_table(
     files = _gb_files(paths)
     if not files:
         raise FileNotFoundError(f"no GenBank files in {list(paths)}")
-    summ = _summaries(files)
+    return build_table_from_records(_records(files), _summaries(files), lineage, cache_path)
+
+
+def build_table_from_records(
+    records: Iterable[Any],
+    summaries: dict[str, dict[str, str]] | None = None,
+    lineage: dict[str, dict[str, str]] | None = None,
+    cache_path: Path | None = None,
+) -> pd.DataFrame:
+    """The table from parsed records (a directory via build_table, or the in-memory header stream); one row per
+    accession.version. ``summaries`` maps accession.version to length / create_date / taxid; ``lineage={}`` skips the
+    taxonomy lookup (ranks stay empty)."""
+    summ = summaries or {}
     seen: set[str] = set()
     rows = []
-    for rec in _records(files):
+    for rec in records:
         if rec.id in seen:
             continue
         seen.add(rec.id)

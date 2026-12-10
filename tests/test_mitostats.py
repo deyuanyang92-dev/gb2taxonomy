@@ -403,3 +403,19 @@ def test_table_has_bioproject_and_sra_other(tmp_path):
 )
 def test_raw_data_status(runs, other, bs, bp, status):
     assert ms.raw_data_status(runs, other, bs, bp) == status
+
+
+def test_sra_experiments_studies_split_and_memory_stream():
+    assert ms.split_sra_other("SRX1234567; ERP012345; DRX000001; SRP123456") == (
+        "SRX1234567; DRX000001",
+        "ERP012345; SRP123456",
+    )
+    assert ms.split_sra_other("") == ("", "")
+    rec = REC.replace(
+        "VERSION     MN000001.1\n", "VERSION     MN000001.1\nDBLINK      Sequence Read Archive: SRX9999999\n"
+    )
+    t = ms.build_table_from_records(ms.records_from_text(rec + REC.replace("MN000001", "MN000002")), {}, {})
+    assert len(t) == 2
+    assert t.iloc[0]["sra_experiments"] == "SRX9999999" and t.iloc[0]["sra_studies"] == ""
+    # the memory stream gives the same row as a directory of the same text
+    assert list(t.columns)[list(t.columns).index("sra_other")] == "sra_other"
