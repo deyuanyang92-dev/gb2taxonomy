@@ -73,6 +73,7 @@ COMMANDS: list[tuple[str, str, str, str]] = [
     ("organize", "main_organize", "Specimen x gene matrix", "step 4: build the matrix"),
     ("screen", "main_screen", "Specimen x gene matrix", "step 5: possible contamination / misidentification"),
     ("curate", "main_curate", "Specimen x gene matrix", "step 6: correct the matrix from your own table"),
+    ("attrib", "main_attrib", "Specimen x gene matrix", "six genus/family attribution checks, one sub-directory each"),
     ("mitostats", "main_mitostats", "Mitogenome reports", "sequencing, assembly and publication of mitogenomes"),
     ("cite", "main_cite", "Mitogenome reports", "find the papers of records marked Unpublished"),
     ("sra", "main_sra", "Mitogenome reports", "raw SRA/ENA runs behind each mitogenome"),

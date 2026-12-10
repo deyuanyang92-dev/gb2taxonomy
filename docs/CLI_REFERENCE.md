@@ -23,6 +23,7 @@ specimen x gene matrix:
   organize    step 4: build the matrix
   screen      step 5: possible contamination / misidentification
   curate      step 6: correct the matrix from your own table
+  attrib      six genus/family attribution checks, one sub-directory each
 
 mitogenome reports:
   mitostats   sequencing, assembly and publication of mitogenomes
@@ -654,6 +655,34 @@ options:
                         species_voucher_new)
   --template TEMPLATE   write a pre-filled corrections template (.csv or
                         .xlsx) and exit
+```
+
+## g2t-attrib
+
+```text
+usage: g2t-attrib [-h]
+                  {prepare,kmer,tree,blast,blasttop,blastlca,pdist,place,compare,check} ...
+
+g2t-attrib: six ways to check whether a sequence belongs to the genus / family
+it is named for.
+
+positional arguments:
+  {prepare,kmer,tree,blast,blasttop,blastlca,pdist,place,compare,check}
+    prepare             build input/queries.csv and query_<gene>.fasta from a
+                        g2t run
+    kmer                M1 from a g2t-screen run
+    tree                M2 from a g2t-screen run
+    blast               online BLAST via blast2metadata into
+                        shared/blast_online/
+    blasttop            M3 BLAST top-N best hit
+    blastlca            M4 BLAST weighted LCA
+    pdist               M5 MAFFT p-distance
+    place               M6 tree placement + AU on the online hit sequences
+    compare             per_sequence_table.csv over all methods run so far
+    check               verify the output layout
+
+options:
+  -h, --help            show this help message and exit
 ```
 
 ## g2t-mitostats
