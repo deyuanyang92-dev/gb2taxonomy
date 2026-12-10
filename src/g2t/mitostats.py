@@ -101,17 +101,22 @@ def sequencing_category(raw: str) -> str:
 _SPLIT = re.compile(r"\s*;\s*|\s*,\s*(?=[A-Za-z])|\s+and\s+|\s*\+\s*|\s*&\s*", re.IGNORECASE)
 
 
-NGS_TITLE = re.compile(r"\bNGS\b|next[- ]generation|high[- ]throughput|\b454\b|illumina|solexa|pyrosequenc|"
-                       r"genome skimming|shotgun|massively parallel|ion torrent|hiseq|miseq|nanopore|pacbio", re.I)
+NGS_TITLE = re.compile(
+    r"\bNGS\b|next[- ]generation|high[- ]throughput|\b454\b|illumina|solexa|pyrosequenc|"
+    r"genome skimming|shotgun|massively parallel|ion torrent|hiseq|miseq|nanopore|pacbio",
+    re.I,
+)
 ASSEMBLY_DATA_FROM = 2012  # first year with Assembly-Data comments in GenBank mitogenomes
 
 
-_NOT_PLATFORM = re.compile(r"(wellcome\s+(trust\s+)?)?sanger\s+(institute|centre|center)|\b454\s*(bp|nt|bases?)\b",
-                           re.I)
+_NOT_PLATFORM = re.compile(
+    r"(wellcome\s+(trust\s+)?)?sanger\s+(institute|centre|center)|\b454\s*(bp|nt|bases?)\b", re.I
+)
 
 
-def infer_sequencing(category: str, create_date: str, titles: Iterable[str], comment: str = "",
-                     dblinks: Iterable[str] = ()) -> tuple[str, str]:
+def infer_sequencing(
+    category: str, create_date: str, titles: Iterable[str], comment: str = "", dblinks: Iterable[str] = ()
+) -> tuple[str, str]:
     """(category, basis) for a record; see the module docstring."""
     if category != "Unknown":
         return category, "Assembly-Data comment"
@@ -262,8 +267,14 @@ def publication(refs: list[tuple[str, str]], create_date: str = "") -> dict[str,
         year, source = created, "record created"
     else:
         year, source = None, ""
-    return {"journal": journal, "pub_status": status, "pub_year": pub_year, "submit_year": submit_year,
-            "year": year, "year_source": source}
+    return {
+        "journal": journal,
+        "pub_status": status,
+        "pub_year": pub_year,
+        "submit_year": submit_year,
+        "year": year,
+        "year_source": source,
+    }
 
 
 # ------------------------------------------------------------------ taxonomy
@@ -354,15 +365,30 @@ def _record_row(rec: Any, summary: dict[str, str]) -> dict[str, Any]:
     taxid = taxid or summary.get("taxid", "")
     refs = [(r.journal or "", r.title or "") for r in rec.annotations.get("references", [])]
     pub = publication(refs, summary.get("create_date", ""))
-    first = next(((j, t, a) for j, t, a in ((r.journal, r.title, r.authors) for r in
-                  rec.annotations.get("references", [])) if t and t != "Direct Submission"), ("", "", ""))
+    first = next(
+        (
+            (j, t, a)
+            for j, t, a in ((r.journal, r.title, r.authors) for r in rec.annotations.get("references", []))
+            if t and t != "Direct Submission"
+        ),
+        ("", "", ""),
+    )
     st_raw = asm.get("Sequencing Technology", "")
     submitted = summary.get("create_date", "") or next(  # first submission: "Submitted (12-MAR-2004) ..."
-        (m.group(1) for r in rec.annotations.get("references", [])
-         if (m := re.search(r"Submitted \(\d{2}-[A-Z]{3}-(\d{4})\)", r.journal or ""))), "")
-    category, basis = infer_sequencing(sequencing_category(st_raw), submitted,
-                                       [r.title or "" for r in rec.annotations.get("references", [])],
-                                       str(rec.annotations.get("comment", "")), rec.dbxrefs)
+        (
+            m.group(1)
+            for r in rec.annotations.get("references", [])
+            if (m := re.search(r"Submitted \(\d{2}-[A-Z]{3}-(\d{4})\)", r.journal or ""))
+        ),
+        "",
+    )
+    category, basis = infer_sequencing(
+        sequencing_category(st_raw),
+        submitted,
+        [r.title or "" for r in rec.annotations.get("references", [])],
+        str(rec.annotations.get("comment", "")),
+        rec.dbxrefs,
+    )
     am_raw = asm.get("Assembly Method", "")
     names, other = assemblers(am_raw)
     asm_basis = "Assembly-Data comment" if names else ""
@@ -389,8 +415,11 @@ def _record_row(rec: Any, summary: dict[str, str]) -> dict[str, Any]:
         "assembler_group": assembler_group(names, other, mapping_tools(am_raw), no_info=not asm),
         "assembly_other": "; ".join(other),
         "biosample": "; ".join(biosamples(rec.dbxrefs)),
-        "pubmed_ids": "; ".join(dict.fromkeys(str(r.pubmed_id) for r in rec.annotations.get("references", [])
-                                              if getattr(r, "pubmed_id", ""))),
+        "pubmed_ids": "; ".join(
+            dict.fromkeys(
+                str(r.pubmed_id) for r in rec.annotations.get("references", []) if getattr(r, "pubmed_id", "")
+            )
+        ),
         "sra_runs": "; ".join(sra_runs(rec.dbxrefs, str(rec.annotations.get("comment", "")))),
         "genome_coverage": asm.get("Genome Coverage", ""),
         "has_assembly_data": bool(asm),
@@ -401,8 +430,9 @@ def _record_row(rec: Any, summary: dict[str, str]) -> dict[str, Any]:
     }
 
 
-def build_table(paths: Iterable[str | Path], lineage: dict[str, dict[str, str]] | None = None,
-                cache_path: Path | None = None) -> pd.DataFrame:
+def build_table(
+    paths: Iterable[str | Path], lineage: dict[str, dict[str, str]] | None = None, cache_path: Path | None = None
+) -> pd.DataFrame:
     files = _gb_files(paths)
     if not files:
         raise FileNotFoundError(f"no GenBank files in {list(paths)}")
@@ -428,8 +458,9 @@ def build_table(paths: Iterable[str | Path], lineage: dict[str, dict[str, str]] 
 
 
 def counts_by_year(t: pd.DataFrame) -> pd.DataFrame:
-    c = t.dropna(subset=["year"]).pivot_table(index="year", columns="seq_category", values="accession",
-                                              aggfunc="count", fill_value=0)
+    c = t.dropna(subset=["year"]).pivot_table(
+        index="year", columns="seq_category", values="accession", aggfunc="count", fill_value=0
+    )
     c = c.reindex(columns=CATEGORIES, fill_value=0)
     if len(c):
         c = c.reindex(range(int(c.index.min()), int(c.index.max()) + 1), fill_value=0)
@@ -440,15 +471,16 @@ def counts_by_year(t: pd.DataFrame) -> pd.DataFrame:
 
 
 def counts_by_assembler(t: pd.DataFrame) -> pd.DataFrame:
-    c = t.pivot_table(index="assembler_group", columns="seq_category", values="accession", aggfunc="count",
-                      fill_value=0).reindex(columns=CATEGORIES, fill_value=0)
+    c = t.pivot_table(
+        index="assembler_group", columns="seq_category", values="accession", aggfunc="count", fill_value=0
+    ).reindex(columns=CATEGORIES, fill_value=0)
     c["total"] = c.sum(axis=1)
     return c.sort_values("total", ascending=False).reset_index()
 
 
 def counts_by_journal(t: pd.DataFrame) -> pd.DataFrame:
     p = t[t["pub_status"] == "published"]
-    return (p.groupby("journal").size().rename("records").sort_values(ascending=False).reset_index())
+    return p.groupby("journal").size().rename("records").sort_values(ascending=False).reset_index()
 
 
 # ------------------------------------------------------------------ figures
@@ -465,8 +497,9 @@ def fig_seqtech_by_year(cy: pd.DataFrame, out: Path, include_unknown: bool = Tru
     cats = [c for c in CATEGORIES if include_unknown or c != "Unknown"]
     fig, ax = plt.subplots(figsize=(8, 4.5))
     ys = [cy[f"{c}_cumulative"] for c in cats]
-    ax.stackplot(cy["year"], *ys, labels=cats, colors=[COLORS[c] for c in cats], alpha=0.9,
-                 edgecolor="white", linewidth=0.8)
+    ax.stackplot(
+        cy["year"], *ys, labels=cats, colors=[COLORS[c] for c in cats], alpha=0.9, edgecolor="white", linewidth=0.8
+    )
     ax.set_xlabel("Year")
     ax.set_ylabel("Mitochondrial genomes (cumulative)")
     ax.spines[["top", "right"]].set_visible(False)
@@ -475,8 +508,13 @@ def fig_seqtech_by_year(cy: pd.DataFrame, out: Path, include_unknown: bool = Tru
     ax.legend(loc="upper left", frameon=False, bbox_to_anchor=(0.0, 1.0))
     tot = [int(cy[c].sum()) for c in cats]
     ins = ax.inset_axes((0.30, 0.42, 0.32, 0.55))
-    ins.pie(tot, colors=[COLORS[c] for c in cats], startangle=90, counterclock=False,
-            wedgeprops={"edgecolor": "white", "linewidth": 1.5})
+    ins.pie(
+        tot,
+        colors=[COLORS[c] for c in cats],
+        startangle=90,
+        counterclock=False,
+        wedgeprops={"edgecolor": "white", "linewidth": 1.5},
+    )
     ins.set_title(f"n = {sum(tot)}", fontsize=9)
     fig.tight_layout()
     for ext in ("png", "pdf"):
@@ -545,10 +583,28 @@ def fig_alluvial(t: pd.DataFrame, out: Path, top_assemblers: int = 15) -> None:
                     ya, yb = cur_a[ka], cur_b[kb]
                     x0, x1 = x[ci] + w / 2, x[ci + 1] - w / 2
                     xm = (x0 + x1) / 2
-                    verts = [(x0, -ya), (xm, -ya), (xm, -yb), (x1, -yb), (x1, -(yb + v)), (xm, -(yb + v)),
-                             (xm, -(ya + v)), (x0, -(ya + v)), (x0, -ya)]
-                    codes = [MPath.MOVETO, MPath.CURVE4, MPath.CURVE4, MPath.CURVE4, MPath.LINETO,
-                             MPath.CURVE4, MPath.CURVE4, MPath.CURVE4, MPath.CLOSEPOLY]
+                    verts = [
+                        (x0, -ya),
+                        (xm, -ya),
+                        (xm, -yb),
+                        (x1, -yb),
+                        (x1, -(yb + v)),
+                        (xm, -(yb + v)),
+                        (xm, -(ya + v)),
+                        (x0, -(ya + v)),
+                        (x0, -ya),
+                    ]
+                    codes = [
+                        MPath.MOVETO,
+                        MPath.CURVE4,
+                        MPath.CURVE4,
+                        MPath.CURVE4,
+                        MPath.LINETO,
+                        MPath.CURVE4,
+                        MPath.CURVE4,
+                        MPath.CURVE4,
+                        MPath.CLOSEPOLY,
+                    ]
                     ax.add_patch(PathPatch(MPath(verts, codes), facecolor=COLORS[cat], alpha=0.55, lw=0))
                     cur_a[ka] += v
                     cur_b[kb] += v
@@ -566,9 +622,27 @@ def fig_alluvial(t: pd.DataFrame, out: Path, top_assemblers: int = 15) -> None:
 
 # ------------------------------------------------------------------ HTML report
 
-REPORT_COLUMNS = ["accession", "organism", "phylum", "class", "order", "family", "year", "year_source",
-                  "seq_category", "seq_platforms", "assembler_group", "assemblers", "journal", "pub_status",
-                  "journal_source", "length", "seq_technology_raw", "assembly_method_raw", "title"]
+REPORT_COLUMNS = [
+    "accession",
+    "organism",
+    "phylum",
+    "class",
+    "order",
+    "family",
+    "year",
+    "year_source",
+    "seq_category",
+    "seq_platforms",
+    "assembler_group",
+    "assemblers",
+    "journal",
+    "pub_status",
+    "journal_source",
+    "length",
+    "seq_technology_raw",
+    "assembly_method_raw",
+    "title",
+]
 
 
 def _plotly_js() -> str:
@@ -582,8 +656,13 @@ def write_report(t: pd.DataFrame, path: Path, title: str = "") -> None:
     """One self-contained offline HTML page: data embedded as JSON, plotly.js inlined (~5 MB)."""
     tpl = resources.files("g2t").joinpath("data/mitostats_report.html").read_text(encoding="utf-8")
     recs = t[[c for c in REPORT_COLUMNS if c in t.columns]].astype(object).where(t.notna(), None)
-    data = {"title": title or "Mitochondrial genomes", "generated": time.strftime("%Y-%m-%d"),
-            "categories": CATEGORIES, "colors": COLORS, "records": recs.to_dict(orient="records")}
+    data = {
+        "title": title or "Mitochondrial genomes",
+        "generated": time.strftime("%Y-%m-%d"),
+        "categories": CATEGORIES,
+        "colors": COLORS,
+        "records": recs.to_dict(orient="records"),
+    }
     plotly_tag = f"<script>{_plotly_js()}</script>"
     payload = json.dumps(data, ensure_ascii=False, default=str).replace("</", "<\\/")
     html = tpl.replace("__G2T_TITLE__", data["title"]).replace("__G2T_PLOTLY__", plotly_tag)
@@ -687,9 +766,16 @@ def _lineage_cache(inputs: list[str], out: Path) -> Path:
     return cache
 
 
-def run(inputs: list[str], out_dir: str, lineage: dict[str, dict[str, str]] | None = None,
-        figures: bool = True, title: str = "", top_assemblers: int = 15,
-        citations: str | None = None, exclude: Iterable[str] = ()) -> pd.DataFrame:
+def run(
+    inputs: list[str],
+    out_dir: str,
+    lineage: dict[str, dict[str, str]] | None = None,
+    figures: bool = True,
+    title: str = "",
+    top_assemblers: int = 15,
+    citations: str | None = None,
+    exclude: Iterable[str] = (),
+) -> pd.DataFrame:
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     t = build_table(inputs, lineage=lineage, cache_path=_lineage_cache(inputs, out))
@@ -748,22 +834,44 @@ def main(argv: list[str] | None = None) -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=EPILOG,
     )
-    p.add_argument("-i", "--input", nargs="+", required=True, metavar="PATH",
-                   help="GenBank files or directories (e.g. gb/mitogenome-header)")
+    p.add_argument(
+        "-i",
+        "--input",
+        nargs="+",
+        required=True,
+        metavar="PATH",
+        help="GenBank files or directories (e.g. gb/mitogenome-header)",
+    )
     p.add_argument("-o", "--output", required=True, metavar="DIR", help="output directory")
     p.add_argument("--title", default="", help="title of the HTML report")
     p.add_argument("--top", type=int, default=15, metavar="N", help="assemblers shown in the alluvial figure")
     p.add_argument("--no-figures", action="store_true", help="skip the PNG/PDF figures")
     p.add_argument("--no-taxonomy", action="store_true", help="do not look up phylum..genus on NCBI")
-    p.add_argument("--exclude", action="append", default=[], metavar="TAXON",
-                   help='leave out a species, genus, family, order, class or phylum; repeatable, '
-                   'e.g. --exclude "Homo sapiens" (46%% of all metazoan mitogenomes in 2026)')
-    p.add_argument("--citations", metavar="FILE",
-                   help="g2t-cite output (cite.xlsx): journals of records still 'Unpublished' in GenBank")
+    p.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        metavar="TAXON",
+        help="leave out a species, genus, family, order, class or phylum; repeatable, "
+        'e.g. --exclude "Homo sapiens" (46%% of all metazoan mitogenomes in 2026)',
+    )
+    p.add_argument(
+        "--citations",
+        metavar="FILE",
+        help="g2t-cite output (cite.xlsx): journals of records still 'Unpublished' in GenBank",
+    )
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    t = run(a.input, a.output, lineage={} if a.no_taxonomy else None, figures=not a.no_figures,
-            title=a.title, top_assemblers=a.top, citations=a.citations, exclude=a.exclude)
+    t = run(
+        a.input,
+        a.output,
+        lineage={} if a.no_taxonomy else None,
+        figures=not a.no_figures,
+        title=a.title,
+        top_assemblers=a.top,
+        citations=a.citations,
+        exclude=a.exclude,
+    )
     for line in describe(t):
         print(line)
     print(f"output: {a.output}/mitostats.csv, mitostats_report.html")

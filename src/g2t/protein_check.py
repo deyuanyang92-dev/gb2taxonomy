@@ -55,8 +55,7 @@ SHARED = {
 }
 MITO_GENES = {"coi", "cox2", "cox3", "cob", "nd1", "nd2", "nd3", "nd4", "nd4l", "nd5", "nd6", "atp6", "atp8"}
 MODEL_FILE = "marker_pfam.hmm.gz"
-COLUMNS = ["accession", "organism", "length", "g2t_status", "g2t_type", "protein_type", "candidates", "action",
-           "hits"]
+COLUMNS = ["accession", "organism", "length", "g2t_status", "g2t_type", "protein_type", "candidates", "action", "hits"]
 
 
 def _s(x: Any) -> str:
@@ -94,7 +93,7 @@ def six_frames(seq: str, table: int = 5) -> list[tuple[str, str]]:
     return out
 
 
-_TRANSL = re.compile(r'/transl_table=(\d+)')
+_TRANSL = re.compile(r"/transl_table=(\d+)")
 _PLASTID = re.compile(r'/organelle="(?:plastid|chloroplast)')
 
 
@@ -111,7 +110,7 @@ def genetic_code(record: str) -> int:
         return 11
     i = record.find("\n  ORGANISM")
     j = record.find("\nREFERENCE", i)
-    lin = record[i:j if j > 0 else i + 2000] if i >= 0 else ""
+    lin = record[i : j if j > 0 else i + 2000] if i >= 0 else ""
     if "Viridiplantae" in lin:
         return 1
     if "Vertebrata" in lin:
@@ -121,8 +120,9 @@ def genetic_code(record: str) -> int:
     return 5
 
 
-def search(seqs: dict[str, str], models: list[Any], cpus: int = 0,
-           tables: dict[str, int] | None = None) -> dict[str, list[dict[str, Any]]]:
+def search(
+    seqs: dict[str, str], models: list[Any], cpus: int = 0, tables: dict[str, int] | None = None
+) -> dict[str, list[dict[str, Any]]]:
     """Accession -> hits (model, gene, frame, aa span, bits) above each model's gathering threshold.
     tables: translation table by accession (default 5)."""
     from pyhmmer import easel, hmmsearch
@@ -146,9 +146,17 @@ def search(seqs: dict[str, str], models: list[Any], cpus: int = 0,
                 continue
             a, fr = _s(hit.name).rsplit("|", 1)
             for d in hit.domains.included:
-                out.setdefault(a, []).append({"pfam": acc, "name": name, "frame": fr, "from": d.env_from,
-                                              "to": d.env_to, "bits": round(d.score, 1),
-                                              "gene": SPECIFIC.get(acc) or SHARED.get(acc, "?")})
+                out.setdefault(a, []).append(
+                    {
+                        "pfam": acc,
+                        "name": name,
+                        "frame": fr,
+                        "from": d.env_from,
+                        "to": d.env_to,
+                        "bits": round(d.score, 1),
+                        "gene": SPECIFIC.get(acc) or SHARED.get(acc, "?"),
+                    }
+                )
     return out
 
 
@@ -159,8 +167,14 @@ def call(hits: list[dict[str, Any]]) -> tuple[list[str], list[str]]:
     return spec, cand
 
 
-def check(recs: dict[str, tuple[str, str]], status: dict[str, str], gtype: dict[str, str], models: list[Any],
-          cpus: int = 0, tables: dict[str, int] | None = None) -> pd.DataFrame:
+def check(
+    recs: dict[str, tuple[str, str]],
+    status: dict[str, str],
+    gtype: dict[str, str],
+    models: list[Any],
+    cpus: int = 0,
+    tables: dict[str, int] | None = None,
+) -> pd.DataFrame:
     """recs: accession -> (organism, sequence) of the records to check; status / gtype: g2t status and gene
     type by accession without version; tables: translation table by accession (genetic_code)."""
     hits = search({a: s for a, (_, s) in recs.items()}, models, cpus, tables) if recs else {}
@@ -182,17 +196,30 @@ def check(recs: dict[str, tuple[str, str]], status: dict[str, str], gtype: dict[
             action = "agree" if "mtgenome" in have or set(spec) <= have else "conflict"
         else:
             action = "candidate"  # filtered records, or shared models only
-        rows.append({"accession": a, "organism": org, "length": len(s), "g2t_status": st,
-                     "g2t_type": gtype.get(b) or "", "protein_type": ",".join(spec), "candidates": ",".join(cand),
-                     "action": action,
-                     "hits": "; ".join(f"{h['name']} {h['frame']}:{h['from']}-{h['to']} {h['bits']} bits"
-                                       for h in sorted(hs, key=lambda h: (h['frame'], h['from'])))})
+        rows.append(
+            {
+                "accession": a,
+                "organism": org,
+                "length": len(s),
+                "g2t_status": st,
+                "g2t_type": gtype.get(b) or "",
+                "protein_type": ",".join(spec),
+                "candidates": ",".join(cand),
+                "action": action,
+                "hits": "; ".join(
+                    f"{h['name']} {h['frame']}:{h['from']}-{h['to']} {h['bits']} bits"
+                    for h in sorted(hs, key=lambda h: (h["frame"], h["from"]))
+                ),
+            }
+        )
     return pd.DataFrame(rows, columns=COLUMNS)
 
 
 def describe(t: pd.DataFrame) -> str:
     n = t["action"].value_counts().to_dict()
-    return (f"protein check of {len(t)} records: assigned {n.get('assign', 0)}, "
-            f"candidates {n.get('candidate', 0)}, no protein hit {n.get('none', 0)}"
-            + (f", annotation conflicts {n['conflict']}" if n.get("conflict") else "")
-            + (f", suspected unlabeled mitogenomes {n['mito_genome_suspect']}" if n.get("mito_genome_suspect") else ""))
+    return (
+        f"protein check of {len(t)} records: assigned {n.get('assign', 0)}, "
+        f"candidates {n.get('candidate', 0)}, no protein hit {n.get('none', 0)}"
+        + (f", annotation conflicts {n['conflict']}" if n.get("conflict") else "")
+        + (f", suspected unlabeled mitogenomes {n['mito_genome_suspect']}" if n.get("mito_genome_suspect") else "")
+    )

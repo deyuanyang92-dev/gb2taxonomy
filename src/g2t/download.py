@@ -46,8 +46,10 @@ ORGANELLE = (
 )
 # DToL assemblies lack the mitochondrion filter and are titled "chromosome: mitochondrial_genome"
 # (OZ221966, Ophelia borealis, 17,498 bp; 2026-12-01); mitochondrial_genome is one word to Entrez
-MITO_ANY = ("(mitochondrion[filter] OR mitochondrion[Title] OR mitochondrial[Title] "
-            "OR mitochondrial_genome[Title] OR mitogenome[Title])")
+MITO_ANY = (
+    "(mitochondrion[filter] OR mitochondrion[Title] OR mitochondrial[Title] "
+    "OR mitochondrial_genome[Title] OR mitogenome[Title])"
+)
 # Mitogenome = mitochondrial record of >= 10 kb, whatever its title says. Titles are not required to say
 # "complete genome": KY753836 ("mitochondrion, partial genome", 15,394 bp) and MT877120 ("mitochondrion
 # sequence", 15,139 bp) are mitogenomes too. A title rule missed 317 of 1,068 annelid mitogenomes (2026-12-01).
@@ -152,8 +154,14 @@ def _call(fn: Callable, parse: bool, retries: int = 10, **kw):
             if i == retries - 1:
                 raise
             wait = min(2**i * 2, 120)
-            log.warning("NCBI request failed (%s: %s), retry %d/%d in %ds",
-                        type(e).__name__, str(e)[:80], i + 1, retries - 1, wait)
+            log.warning(
+                "NCBI request failed (%s: %s), retry %d/%d in %ds",
+                type(e).__name__,
+                str(e)[:80],
+                i + 1,
+                retries - 1,
+                wait,
+            )
             time.sleep(wait)
 
 
@@ -362,6 +370,7 @@ def _write_summary(path: Path, accs: list[str], batch: int, delay: float, worker
     Rows already in an earlier summary.tsv are kept; only new accession.versions are queried, by
     ``workers`` parallel requests. A part that still fails after the retries is left out with a
     warning; the next run queries it again."""
+
     def day(v: object) -> str:
         return str(v or "").replace("/", "-")
 
@@ -377,8 +386,14 @@ def _write_summary(path: Path, accs: list[str], batch: int, delay: float, worker
     docs, missing = _esummary(todo, batch, delay, workers)
     for d in docs:
         a = str(d.get("AccessionVersion", ""))
-        rows[a] = [a, str(int(d.get("Length", 0))), day(d.get("CreateDate")), day(d.get("UpdateDate")),
-                   str(int(d.get("TaxId", 0))), str(d.get("Title", "")).replace("\t", " ")]
+        rows[a] = [
+            a,
+            str(int(d.get("Length", 0))),
+            day(d.get("CreateDate")),
+            day(d.get("UpdateDate")),
+            str(int(d.get("TaxId", 0))),
+            str(d.get("Title", "")).replace("\t", " "),
+        ]
     if missing:
         log.warning("summary.tsv: %d records without length/dates; run the download again to add them", missing)
     tmp = path.with_suffix(".tmp")
@@ -448,8 +463,7 @@ def _acc_list(term: str, total: int, delay: float, workers: int, what: str = "")
             _, got = _page(start)
             if len(got) >= want:
                 return start, got
-            log.warning("accession page at %d holds %d of %d accessions (try %d/3)", start, len(got), want,
-                        attempt + 1)
+            log.warning("accession page at %d holds %d of %d accessions (try %d/3)", start, len(got), want, attempt + 1)
             time.sleep(2 * (attempt + 1))
         raise RuntimeError(
             f"accession list incomplete: page at {start} holds {len(got)} of {want} accessions after 3 tries; "
@@ -518,11 +532,21 @@ def audit_checks(taxid: str, term: str, o: DownloadOptions) -> list[tuple[str, s
     sel = f"({term})"
     checks = [("excluded", f"{base} NOT {sel}", False)]
     # suspects keep the active exclusions (with --no-refseq a RefSeq copy (NC_) of a mitogenome is not a missed record)
-    keep = "" if o.all else "".join(
-        f" NOT {prop}" for on, prop in (
-            (o.include_wgs, "wgs[filter]"), (o.include_mrna, "biomol_mrna[PROP]"),
-            (o.include_tsa, '"tsa"[Keyword]'), (False, "srcdb_refseq_model[PROP]"),
-            (o.include_refseq, "refseq[filter]")) if not on)
+    keep = (
+        ""
+        if o.all
+        else "".join(
+            f" NOT {prop}"
+            for on, prop in (
+                (o.include_wgs, "wgs[filter]"),
+                (o.include_mrna, "biomol_mrna[PROP]"),
+                (o.include_tsa, '"tsa"[Keyword]'),
+                (False, "srcdb_refseq_model[PROP]"),
+                (o.include_refseq, "refseq[filter]"),
+            )
+            if not on
+        )
+    )
     if not o.all:
         for key, on, prop in (
             ("wgs", o.include_wgs, "wgs[filter]"),
@@ -535,22 +559,25 @@ def audit_checks(taxid: str, term: str, o: DownloadOptions) -> list[tuple[str, s
         if not (o.include_large or o.mitogenome or o.minlen or o.maxlen):
             checks.append(("excluded_large", f"{base} AND {LARGE_BP + 1}:999999999[SLEN] NOT {ORGANELLE}", False))
     if o.mitogenome or o.mito:
-        checks.append(
-            ("suspect_mitogenome", f"{base} AND {MITO_ANY} AND 10000:999999999[SLEN]{keep} NOT {sel}", True))
+        checks.append(("suspect_mitogenome", f"{base} AND {MITO_ANY} AND 10000:999999999[SLEN]{keep} NOT {sel}", True))
     if o.mito and not o.mitogenome:
         title = "(mitochondrion[Title] OR mitochondrial[Title])"
         checks.append(("suspect_mito_title", f"{base} AND {title} NOT biomol_mrna[PROP]{keep} NOT {sel}", True))
     mito_gene = any(canon(g) in MITO_ALL for g in o.gene.split(",") if g.strip())
     if mito_gene and not (o.mito or o.mitogenome or o.minlen or o.maxlen or o.query):
         # mitogenomes whose annotation the gene search does not match
-        checks.append(("suspect_gene_mitogenome",
-                       f"{base} AND mitochondrion[filter] AND 10000:999999999[SLEN]{keep} NOT {sel}", True))
+        checks.append(
+            (
+                "suspect_gene_mitogenome",
+                f"{base} AND mitochondrion[filter] AND 10000:999999999[SLEN]{keep} NOT {sel}",
+                True,
+            )
+        )
     if o.gene and not o.query:
         # records whose title and gene field name no known marker: another gene, or a marker under an
         # unusual name the gene search cannot know (KJ736596 "cytochrome oxidase subunit 1-like", 2026-12-01)
         known = " OR ".join(clause(g) for g in GENES)
-        checks.append(("suspect_gene_unnamed",
-                       f"{base} AND 1:{LARGE_BP}[SLEN]{keep} NOT ({known}) NOT {sel}", True))
+        checks.append(("suspect_gene_unnamed", f"{base} AND 1:{LARGE_BP}[SLEN]{keep} NOT ({known}) NOT {sel}", True))
     return checks
 
 
@@ -615,8 +642,9 @@ def download(
         digest = hashlib.sha1("\n".join(ids).encode()).hexdigest()
         tid, name, rank, lineage = "", f"accession list ({len(ids)})", "", ""
         term = f"accession list of {len(ids)} (sha1 {digest[:12]})"
-        tag = o.tag or "-".join(["list", digest[:6]] + (["header"] if o.header_only else [])
-                                + (["summary"] if o.summary_only else []))
+        tag = o.tag or "-".join(
+            ["list", digest[:6]] + (["header"] if o.header_only else []) + (["summary"] if o.summary_only else [])
+        )
         total = len(ids)
         o = replace(o, since="")  # the list is the selection: nothing to search for
     else:
@@ -700,8 +728,12 @@ def download(
     elif accessions is not None:
         accs, unknown = resolve_accessions(ids, o.batch, delay, o.workers)
         if unknown:
-            log.warning("%d accessions not found in NCBI nuccore: %s%s", len(unknown), ", ".join(unknown[:10]),
-                        " ..." if len(unknown) > 10 else "")
+            log.warning(
+                "%d accessions not found in NCBI nuccore: %s%s",
+                len(unknown),
+                ", ".join(unknown[:10]),
+                " ..." if len(unknown) > 10 else "",
+            )
     else:
         # the accession list is always refreshed: NCBI adds and removes records between runs
         accs = _acc_list(term, total, delay, o.workers, what="accession list")
@@ -711,12 +743,29 @@ def download(
             out.mkdir(parents=True, exist_ok=True)
             _write_summary(out / "summary.tsv", accs, o.batch, delay, o.workers)
             (out / "accessions.tsv").write_text("accession\n" + "\n".join(accs) + "\n", encoding="utf-8")
-            mfile.write_text(json.dumps(dict(
-                taxon=taxon, ncbi_taxid=tid, ncbi_name=name, ncbi_rank=rank, ncbi_lineage=lineage, query=term,
-                tag=tag, date=date.today().isoformat(), count=len(accs),
-                accessions_sha1=hashlib.sha1("\n".join(accs).encode()).hexdigest(), complete=True,
-                audit=res.audit, suspects=len(res.suspects),
-                options=asdict(o)), ensure_ascii=False, indent=2), encoding="utf-8")
+            mfile.write_text(
+                json.dumps(
+                    dict(
+                        taxon=taxon,
+                        ncbi_taxid=tid,
+                        ncbi_name=name,
+                        ncbi_rank=rank,
+                        ncbi_lineage=lineage,
+                        query=term,
+                        tag=tag,
+                        date=date.today().isoformat(),
+                        count=len(accs),
+                        accessions_sha1=hashlib.sha1("\n".join(accs).encode()).hexdigest(),
+                        complete=True,
+                        audit=res.audit,
+                        suspects=len(res.suspects),
+                        options=asdict(o),
+                    ),
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
             _write_audit(out, res)
         res.to_fetch = len(accs)
         return res
@@ -747,8 +796,13 @@ def download(
         missing += stale
     res.reused = len(accs) - len(missing)
     res.to_fetch = len(missing)
-    log.info("record store %s: %s of %s records already stored, %s to fetch",
-             "(none, --no-store)" if o.no_store else spath, f"{res.reused:,}", f"{len(accs):,}", f"{res.to_fetch:,}")
+    log.info(
+        "record store %s: %s of %s records already stored, %s to fetch",
+        "(none, --no-store)" if o.no_store else spath,
+        f"{res.reused:,}",
+        f"{len(accs):,}",
+        f"{res.to_fetch:,}",
+    )
     if dry_run:
         st.close()
         return res
@@ -756,8 +810,13 @@ def download(
     batches = [missing[i : i + o.batch] for i in range(0, len(missing), o.batch)]
     res.batches = len(batches)
     if batches:
-        log.info("fetching %d batches of up to %d records, %d parallel requests%s", len(batches), o.batch,
-                 max(1, min(o.workers, len(batches))), "" if progress else " (progress lines off: --quiet)")
+        log.info(
+            "fetching %d batches of up to %d records, %d parallel requests%s",
+            len(batches),
+            o.batch,
+            max(1, min(o.workers, len(batches))),
+            "" if progress else " (progress lines off: --quiet)",
+        )
     t0 = time.monotonic()
     failed_ids: list[str] = []
     workers = max(1, min(o.workers, len(batches) or 1))
@@ -774,8 +833,11 @@ def download(
             else:
                 res.fetched += st.put_many(iter_records(txt.splitlines(keepends=True)))
             if progress:
-                log.info("%s%s", _progress(i, len(batches), len(ids), res.fetched, time.monotonic() - t0),
-                         "" if txt else "  (batch FAILED, will split)")
+                log.info(
+                    "%s%s",
+                    _progress(i, len(batches), len(ids), res.fetched, time.monotonic() - t0),
+                    "" if txt else "  (batch FAILED, will split)",
+                )
     # split failing batches until the failing records are isolated
     while retry:
         ids = retry.pop()
@@ -893,20 +955,29 @@ def selection_notice(o: DownloadOptions, name: str, total: int, taxon_total: int
     GenBank (full), all records of the search) must be told, every run, and told how to get it (--all).
     """
     if o.all:
-        out = [f"--all: every NCBI nucleotide record of {name}, {total:,} records "
-               "(the same set as the NCBI web search 'txid[Organism:exp]', Send to > File > GenBank (full))"]
+        out = [
+            f"--all: every NCBI nucleotide record of {name}, {total:,} records "
+            "(the same set as the NCBI web search 'txid[Organism:exp]', Send to > File > GenBank (full))"
+        ]
         if total > 100_000:
             # measured 2026-11-13 (Annelida): 3 workers 152-173 records/s, 10 workers (API key) 331 records/s
-            out.append(f"large download: {total:,} records; at 150-330 records/s about "
-                       f"{total / 330 / 3600:.1f}-{total / 150 / 3600:.1f} h. Check free space (df -h); "
-                       "an interrupted run resumes when the same command is run again")
+            out.append(
+                f"large download: {total:,} records; at 150-330 records/s about "
+                f"{total / 330 / 3600:.1f}-{total / 150 / 3600:.1f} h. Check free space (df -h); "
+                "an interrupted run resumes when the same command is run again"
+            )
         return out
     if taxon_total > total:
-        return [f"NOTE: not every record. NCBI holds {taxon_total:,} nucleotide records of {name}; this selection "
-                f"keeps {total:,} and leaves out {taxon_total - total:,}"
-                + ("" if (o.mito or o.mitogenome or o.gene or o.query or o.minlen or o.maxlen)
-                   else " (WGS and TSA contigs, mRNA, RefSeq models, nuclear records > 100 kb)")
-                + ". For every record, as the NCBI web download (Send to > File > GenBank (full)), add --all"]
+        return [
+            f"NOTE: not every record. NCBI holds {taxon_total:,} nucleotide records of {name}; this selection "
+            f"keeps {total:,} and leaves out {taxon_total - total:,}"
+            + (
+                ""
+                if (o.mito or o.mitogenome or o.gene or o.query or o.minlen or o.maxlen)
+                else " (WGS and TSA contigs, mRNA, RefSeq models, nuclear records > 100 kb)"
+            )
+            + ". For every record, as the NCBI web download (Send to > File > GenBank (full)), add --all"
+        ]
     return []
 
 
@@ -949,19 +1020,32 @@ def describe_audit(res: DownloadResult) -> list[str]:
     a = res.audit
     if not a:
         return []
-    parts = [f"{lab} {a[k]}" for k, lab in (
-        ("excluded_wgs", "WGS"), ("excluded_mrna", "mRNA"), ("excluded_tsa", "TSA"),
-        ("excluded_refseq", "RefSeq"), ("excluded_large", f"nuclear > {LARGE_BP // 1000} kb")) if a.get(k, 0) > 0]
+    parts = [
+        f"{lab} {a[k]}"
+        for k, lab in (
+            ("excluded_wgs", "WGS"),
+            ("excluded_mrna", "mRNA"),
+            ("excluded_tsa", "TSA"),
+            ("excluded_refseq", "RefSeq"),
+            ("excluded_large", f"nuclear > {LARGE_BP // 1000} kb"),
+        )
+        if a.get(k, 0) > 0
+    ]
     ex = a.get("excluded", -1)
-    out = [f"audit: {ex if ex >= 0 else 'unknown number of'} records of the taxon are not in this selection"
-           + (f" (incl. {', '.join(parts)})" if parts else "")]
+    out = [
+        f"audit: {ex if ex >= 0 else 'unknown number of'} records of the taxon are not in this selection"
+        + (f" (incl. {', '.join(parts)})" if parts else "")
+    ]
     failed = [k for k, v in a.items() if v == -1]
     if failed:
         out.append("WARNING audit searches failed (not checked, rerun the download): " + ", ".join(failed))
     sus = {k: v for k, v in a.items() if k.startswith("suspect_") and v > 0}
     if sus:
-        out.append("WARNING possibly missed: " + "; ".join(f"{n} {AUDIT_REASONS[k]}" for k, n in sus.items())
-                   + f" -> {Path(res.out_dir) / 'audit.tsv'} (add them: g2t-download -a audit.tsv)")
+        out.append(
+            "WARNING possibly missed: "
+            + "; ".join(f"{n} {AUDIT_REASONS[k]}" for k, n in sus.items())
+            + f" -> {Path(res.out_dir) / 'audit.tsv'} (add them: g2t-download -a audit.tsv)"
+        )
     return out
 
 
@@ -984,12 +1068,18 @@ def _positive(v: str) -> int:
 def add_selection_args(p: argparse.ArgumentParser) -> None:
     """Selection, update and run options (shared with wrappers that supply taxon/output/credentials)."""
     g = p.add_argument_group("selection (default: marker records, see README)")
-    g.add_argument("--all", action="store_true",
-                   help="all records, incl. WGS, mRNA and RefSeq: the same records as the NCBI web "
-                   "download (Send to > File > GenBank (full))")
+    g.add_argument(
+        "--all",
+        action="store_true",
+        help="all records, incl. WGS, mRNA and RefSeq: the same records as the NCBI web "
+        "download (Send to > File > GenBank (full))",
+    )
     g.add_argument("--mito", action="store_true", help="mitochondrial records only")
-    g.add_argument("--mitogenome", action="store_true",
-                   help="mitogenomes: mitochondrial records >= 10 kb, complete or partial, whatever the title says")
+    g.add_argument(
+        "--mitogenome",
+        action="store_true",
+        help="mitogenomes: mitochondrial records >= 10 kb, complete or partial, whatever the title says",
+    )
     g.add_argument("--gene", default="", metavar="LIST", help="genes, e.g. COI,18S,28S")
     g.add_argument("--minlen", type=_positive, metavar="BP", help="minimum sequence length (also lifts the 100 kb cap)")
     g.add_argument("--maxlen", type=_positive, metavar="BP", help="maximum sequence length")
@@ -997,8 +1087,11 @@ def add_selection_args(p: argparse.ArgumentParser) -> None:
     g.add_argument("--include-wgs", action="store_true", help="keep WGS contigs")
     g.add_argument("--include-mrna", action="store_true", help="keep mRNA records")
     g.add_argument("--include-tsa", action="store_true", help="keep transcriptome shotgun assembly (TSA) contigs")
-    g.add_argument("--no-refseq", action="store_true",
-                   help="leave out RefSeq records (NC_ copies); default: kept, organize pairs them with their source")
+    g.add_argument(
+        "--no-refseq",
+        action="store_true",
+        help="leave out RefSeq records (NC_ copies); default: kept, organize pairs them with their source",
+    )
     g.add_argument("--include-refseq", action="store_true", help="no-op, kept for compatibility (default: kept)")
     g.add_argument(
         "--include-large",
@@ -1033,9 +1126,12 @@ def add_selection_args(p: argparse.ArgumentParser) -> None:
     r = p.add_argument_group("run")
     r.add_argument("-n", "--dry-run", action="store_true", help="report counts and records to fetch; write nothing")
     r.add_argument("--report", action="store_true", help="also count records per gene (extra NCBI searches)")
-    r.add_argument("--no-audit", action="store_true",
-                   help="skip the completeness audit (counts of taxon records the selection leaves out, "
-                   "and records it may miss, listed in audit.tsv)")
+    r.add_argument(
+        "--no-audit",
+        action="store_true",
+        help="skip the completeness audit (counts of taxon records the selection leaves out, "
+        "and records it may miss, listed in audit.tsv)",
+    )
     r.add_argument(
         "-b",
         "--batch-size",
@@ -1045,7 +1141,11 @@ def add_selection_args(p: argparse.ArgumentParser) -> None:
         help="records per request and batch file (default: %(default)s)",
     )
     r.add_argument(
-        "-w", "--workers", type=_positive, default=None, metavar="N",
+        "-w",
+        "--workers",
+        type=_positive,
+        default=None,
+        metavar="N",
         help="parallel NCBI requests (default: 3; 8 with an API key, which allows 10 requests/s)",
     )
     r.add_argument("-q", "--quiet", action="store_true", help="no progress output")
@@ -1104,12 +1204,20 @@ def main(argv: list[str] | None = None) -> int:
     )
     src = p.add_mutually_exclusive_group(required=True)
     src.add_argument("-t", "--taxon", metavar="NAME|TAXID", help="taxon name or NCBI taxid")
-    src.add_argument("-a", "--accessions", metavar="FILE",
-                     help="file with one accession per line (or first column of a .csv/.tsv), instead of -t")
+    src.add_argument(
+        "-a",
+        "--accessions",
+        metavar="FILE",
+        help="file with one accession per line (or first column of a .csv/.tsv), instead of -t",
+    )
     p.add_argument("-o", "--output", metavar="DIR", help="output root; records go to DIR/TAG/ (default: <taxon>_gb)")
     p.add_argument("-e", "--email", metavar="ADDR", help="e-mail for NCBI (default: $NCBI_EMAIL)")
-    p.add_argument("-k", "--api-key", metavar="KEY",
-                   help="NCBI API key (default: $NCBI_API_KEY, else api_key= in ~/.config/g2t/credentials)")
+    p.add_argument(
+        "-k",
+        "--api-key",
+        metavar="KEY",
+        help="NCBI API key (default: $NCBI_API_KEY, else api_key= in ~/.config/g2t/credentials)",
+    )
     p.add_argument("--validate", action="store_true", help="parse the batch files with Biopython afterwards")
     p.add_argument("--resume", action="store_true", help=argparse.SUPPRESS)  # resuming is automatic
     add_selection_args(p)
@@ -1122,8 +1230,13 @@ def main(argv: list[str] | None = None) -> int:
     from g2t import runlog
 
     # dry runs write nothing, not even the log file
-    rl = runlog.start("g2t.download", "g2t-download", None if a.dry_run else Path(out) / "g2t-download.log",
-                      quiet=a.quiet, verbose=a.verbose)
+    rl = runlog.start(
+        "g2t.download",
+        "g2t-download",
+        None if a.dry_run else Path(out) / "g2t-download.log",
+        quiet=a.quiet,
+        verbose=a.verbose,
+    )
     try:
         res = _run_main(a, out, accs)
     except KeyboardInterrupt:

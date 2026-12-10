@@ -167,9 +167,11 @@ def parse_header_extras(record: SeqRecord) -> dict[str, str]:
     for k, ids in links.items():
         out[k] = "; ".join(dict.fromkeys(ids))
     sc: Any = record.annotations.get("structured_comment") or {}
-    other = [f"{block}: " + "; ".join(f"{k}={v}" for k, v in fields.items())
-             for block, fields in (sc.items() if isinstance(sc, dict) else [])
-             if isinstance(fields, dict) and "assembly-data" not in str(block).lower()]
+    other = [
+        f"{block}: " + "; ".join(f"{k}={v}" for k, v in fields.items())
+        for block, fields in (sc.items() if isinstance(sc, dict) else [])
+        if isinstance(fields, dict) and "assembly-data" not in str(block).lower()
+    ]
     if other:
         out["StructuredComment"] = " | ".join(other)
     return out

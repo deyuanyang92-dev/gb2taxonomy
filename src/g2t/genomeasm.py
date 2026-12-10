@@ -6,6 +6,7 @@ ENA holds are looked up and their method (NCBI ``assembly_info.assembly_method``
 This describes the NUCLEAR assembly of the specimen, not the mitogenome assembler; it is a lead / context column
 and is never written into the ``assembler`` column.
 """
+
 from __future__ import annotations
 
 import json
@@ -20,18 +21,29 @@ from g2t._argparse import ArgumentParser
 from g2t.litmethods import CACHE_VERSION, ENA, Cache, _get
 
 NCBI = "https://api.ncbi.nlm.nih.gov/datasets/v2/genome/accession"
-_COLS = ["accession", "organism", "biosample", "genome_assembly", "genome_name", "genome_level", "genome_method",
-         "genome_seq_tech", "note"]
+_COLS = [
+    "accession",
+    "organism",
+    "biosample",
+    "genome_assembly",
+    "genome_name",
+    "genome_level",
+    "genome_method",
+    "genome_seq_tech",
+    "note",
+]
 
 
 def _chunks(xs: list[str], n: int) -> list[list[str]]:
-    return [xs[i:i + n] for i in range(0, len(xs), n)]
+    return [xs[i : i + n] for i in range(0, len(xs), n)]
 
 
 def _ena_batch(smps: list[str]) -> dict[str, list[str]]:
     q = " OR ".join(f"sample_accession={s}" for s in smps)
-    url = (f"{ENA}/search?result=assembly&query={urllib.parse.quote(q)}"
-           "&fields=accession,sample_accession&format=tsv&limit=0")
+    url = (
+        f"{ENA}/search?result=assembly&query={urllib.parse.quote(q)}"
+        "&fields=accession,sample_accession&format=tsv&limit=0"
+    )
     out: dict[str, list[str]] = {s: [] for s in smps}
     for line in _get(url).decode().splitlines()[1:]:
         gca, _, smp = line.strip().partition("\t")
@@ -50,8 +62,11 @@ def _ncbi_batch(gcas: list[str]) -> dict[str, dict[str, str]]:
     for d in json.loads(_get(f"{NCBI}/{','.join(gcas)}/dataset_report")).get("reports", []):
         ai = d.get("assembly_info", {})
         out[d.get("accession", "").split(".")[0]] = {
-            "name": ai.get("assembly_name", ""), "level": ai.get("assembly_level", ""),
-            "method": _method(ai.get("assembly_method", "")), "tech": ai.get("sequencing_tech", "")}
+            "name": ai.get("assembly_name", ""),
+            "level": ai.get("assembly_level", ""),
+            "method": _method(ai.get("assembly_method", "")),
+            "tech": ai.get("sequencing_tech", ""),
+        }
     return out
 
 
@@ -101,9 +116,17 @@ def build(table: str | pd.DataFrame, cache: Cache, limit: int = 0, workers: int 
             rows.append({**base, "note": "no genome assembly for this BioSample in ENA"})
         for g in gl:
             d = cache.d.get(f"{CACHE_VERSION}:gi:{g.split('.')[0]}", {})
-            rows.append({**base, "genome_assembly": g, "genome_name": d.get("name", ""),
-                         "genome_level": d.get("level", ""), "genome_method": d.get("method", ""),
-                         "genome_seq_tech": d.get("tech", ""), "note": "" if d else "no NCBI assembly report"})
+            rows.append(
+                {
+                    **base,
+                    "genome_assembly": g,
+                    "genome_name": d.get("name", ""),
+                    "genome_level": d.get("level", ""),
+                    "genome_method": d.get("method", ""),
+                    "genome_seq_tech": d.get("tech", ""),
+                    "note": "" if d else "no NCBI assembly report",
+                }
+            )
     return pd.DataFrame(rows, columns=_COLS)
 
 
@@ -118,8 +141,10 @@ def main(argv: list[str] | None = None) -> int:
     res = build(a.table, Cache(Path(a.cache or Path(a.out).with_suffix(".cache.json"))), a.limit, a.workers)
     res.to_csv(a.out, index=False)
     ok = res[res["genome_assembly"] != ""]
-    print(f"{res.accession.nunique()} records, {ok.accession.nunique()} with a genome assembly, "
-          f"{(ok.genome_method != '').sum()} rows with method -> {a.out}")
+    print(
+        f"{res.accession.nunique()} records, {ok.accession.nunique()} with a genome assembly, "
+        f"{(ok.genome_method != '').sum()} rows with method -> {a.out}"
+    )
     return 0
 
 

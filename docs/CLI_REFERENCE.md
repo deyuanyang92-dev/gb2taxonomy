@@ -575,7 +575,8 @@ usage: g2t-screen [-h] -i INPUT [INPUT ...] --g2t DIR [-o CSV] [--tree]
                   [--taxon TAXON] [--background BACKGROUND]
                   [--background-n BACKGROUND_N] [--iqtree] [--support SUPPORT]
                   [--blast] [--blast-db DB] [--blastn BLASTN]
-                  [--threads THREADS] [--place] [--place-model PLACE_MODEL]
+                  [--threads THREADS] [--place]
+                  [--place-only ACC[,ACC...]|FILE] [--place-model PLACE_MODEL]
                   [--place-jobs PLACE_JOBS]
 
 g2t-screen: flag possible contaminated or misidentified sequences, marker by marker.
@@ -612,6 +613,11 @@ BLAST consensus + translation check + unified verdict.csv:
                         its family + the BLAST hit taxa, FastTree first, IQ-
                         TREE + AU test when FastTree cannot decide (needs
                         --blast-db)
+  --place-only ACC[,ACC...]|FILE
+                        tree placement of exactly these records (accessions,
+                        comma separated, or a file with one per line), whether
+                        or not BLAST disputes them; implies --place, other
+                        records are not placed
   --place-model PLACE_MODEL
                         IQ-TREE model for --place (default GTR+F+I+G4; MFP =
                         ModelFinder, slower)

@@ -5,6 +5,7 @@ Priority, each value tagged with its source: the GenBank record itself (COMMENT 
 record (``g2t-litmethods``, role reports / record_reference). A paper that only cites the accession is never used.
 Output ``methods_final.csv``; ``*_source`` empty means no source knew.
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -15,8 +16,12 @@ from g2t._argparse import ArgumentParser
 _NONE = {"", "Unknown", "No assembly info in record", ms.NOT_STATED}
 
 
-def merge(stats: pd.DataFrame, sra: pd.DataFrame | None = None, lit: pd.DataFrame | None = None,
-          genome: pd.DataFrame | None = None) -> pd.DataFrame:
+def merge(
+    stats: pd.DataFrame,
+    sra: pd.DataFrame | None = None,
+    lit: pd.DataFrame | None = None,
+    genome: pd.DataFrame | None = None,
+) -> pd.DataFrame:
     s = stats.fillna("")
     out = s[["accession", "organism"]].copy()
     out["platform"] = s["seq_platforms"]
@@ -39,8 +44,12 @@ def merge(stats: pd.DataFrame, sra: pd.DataFrame | None = None, lit: pd.DataFram
         for acc, grp in g.groupby("accession"):
             plats = sorted({p for p in grp["platform"] if p})
             word = {"PACBIO_SMRT": "PacBio", "OXFORD_NANOPORE": "Nanopore", "ILLUMINA": "Illumina"}
-            put(acc, "platform", "; ".join(word.get(p, p) for p in plats),
-                f"SRA/ENA genomic runs ({grp['run_link'].iloc[0]})")
+            put(
+                acc,
+                "platform",
+                "; ".join(word.get(p, p) for p in plats),
+                f"SRA/ENA genomic runs ({grp['run_link'].iloc[0]})",
+            )
             cat = ms.sequencing_category(" ".join(grp["platform"] + " " + grp["model"]))
             i = idx.get(acc)
             if i is not None and not out.at[i, "seq_category"] and cat:

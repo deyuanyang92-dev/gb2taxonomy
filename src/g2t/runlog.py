@@ -23,8 +23,9 @@ DATEFMT = "%Y-%m-%d %H:%M:%S"
 class RunLog:
     """Handlers of one run on ``logger``; ``close()`` writes the footer and detaches them."""
 
-    def __init__(self, logger: logging.Logger, handlers: list[logging.Handler], path: Path | None,
-                 old: tuple[int, bool]):
+    def __init__(
+        self, logger: logging.Logger, handlers: list[logging.Handler], path: Path | None, old: tuple[int, bool]
+    ):
         self.logger = logger
         self.handlers = handlers
         self.path = path
@@ -102,8 +103,14 @@ def header_lines(prog: str) -> list[str]:
     ]
 
 
-def start(logger_name: str, prog: str, log_file: str | Path | None, quiet: bool = False,
-          console: bool = True, verbose: bool = False) -> RunLog:
+def start(
+    logger_name: str,
+    prog: str,
+    log_file: str | Path | None,
+    quiet: bool = False,
+    console: bool = True,
+    verbose: bool = False,
+) -> RunLog:
     """Attach a console handler (stderr; warnings only with ``quiet``) and, with ``log_file``, a file
     handler (appended) to ``logger_name``, and write the run header. The logger does not propagate while
     the run lasts, so a root handler set up elsewhere does not print every line twice."""

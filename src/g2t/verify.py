@@ -85,15 +85,26 @@ CACHE_VERSION = 1
 # mitochondrial 16S, score <= 0.29 bits/bp; same final types for all 5,654 records, half the work)
 STRONG_BITS_PER_BP = 0.3
 MAX_UNEXPLAINED_BP = 50
-STAGE1 = {"12s": {"12s"}, "16s": {"16s"}, "18s": {"18s"}, "28s": {"28s"},
-          "its1-its2": {"18s", "5.8s", "28s"}, "18-28s": {"18s", "5.8s", "28s"}}
+STAGE1 = {
+    "12s": {"12s"},
+    "16s": {"16s"},
+    "18s": {"18s"},
+    "28s": {"28s"},
+    "its1-its2": {"18s", "5.8s", "28s"},
+    "18-28s": {"18s", "5.8s", "28s"},
+}
 
 
 def model_region(name: str) -> str | None:
     """HMM name -> region: 12S_rRNA -> 12s, 5_8S_rRNA -> 5.8s; 5S and unknown names -> None."""
     n = name.lower()
-    for pat, reg in ((r"5[._]8s", "5.8s"), (r"(^|[^0-9])12s", "12s"), (r"(^|[^0-9])16s", "16s"),
-                     (r"(^|[^0-9])18s|ssu", "18s"), (r"(^|[^0-9])2[5-8]s|lsu", "28s")):
+    for pat, reg in (
+        (r"5[._]8s", "5.8s"),
+        (r"(^|[^0-9])12s", "12s"),
+        (r"(^|[^0-9])16s", "16s"),
+        (r"(^|[^0-9])18s|ssu", "18s"),
+        (r"(^|[^0-9])2[5-8]s|lsu", "28s"),
+    ):
         if re.search(pat, n):
             return reg
     return None
@@ -219,7 +230,7 @@ class HitCache:
 
         out = {}
         for i in range(0, len(keys), 500):
-            part = keys[i:i + 500]
+            part = keys[i : i + 500]
             q = f"SELECT k, v FROM hits WHERE k IN ({','.join('?' * len(part))})"
             for k, v in self.db.execute(q, part):
                 out[k] = [Hit(*x) for x in json.loads(v)]
@@ -230,9 +241,18 @@ class HitCache:
             return
         import json
 
-        self.db.executemany("INSERT OR REPLACE INTO hits VALUES (?, ?)", [
-            (k, json.dumps([[h.region, h.start, h.end, h.hmm_from, h.hmm_to, h.hmm_len, h.score, h.strand]
-                            for h in v])) for k, v in items.items()])
+        self.db.executemany(
+            "INSERT OR REPLACE INTO hits VALUES (?, ?)",
+            [
+                (
+                    k,
+                    json.dumps(
+                        [[h.region, h.start, h.end, h.hmm_from, h.hmm_to, h.hmm_len, h.score, h.strand] for h in v]
+                    ),
+                )
+                for k, v in items.items()
+            ],
+        )
         self.db.commit()
 
 
@@ -246,8 +266,9 @@ def _nhmmer(model: Model, seqs: list[str], evalue: float) -> list[list[Hit]]:
     from pyhmmer.easel import DigitalSequenceBlock, TextSequence
 
     al = model.hmm.alphabet
-    block = DigitalSequenceBlock(al, [TextSequence(name=str(i).encode(), sequence=s).digitize(al)
-                                      for i, s in enumerate(seqs)])
+    block = DigitalSequenceBlock(
+        al, [TextSequence(name=str(i).encode(), sequence=s).digitize(al) for i, s in enumerate(seqs)]
+    )
     out: list[list[Hit]] = [[] for _ in seqs]
     for hits in pyhmmer.hmmer.nhmmer([model.hmm], block, cpus=1, E=evalue, Z=Z_MB):
         for h in hits:
@@ -257,14 +278,29 @@ def _nhmmer(model: Model, seqs: list[str], evalue: float) -> list[list[Hit]]:
                 if not d.included:
                     continue
                 a, b = sorted((d.env_from, d.env_to))
-                out[int(_s(h.name))].append(Hit(
-                    model.region, a, b, d.alignment.hmm_from + model.offset, d.alignment.hmm_to + model.offset,
-                    model.full or model.hmm.M, d.score, "+" if d.env_from <= d.env_to else "-"))
+                out[int(_s(h.name))].append(
+                    Hit(
+                        model.region,
+                        a,
+                        b,
+                        d.alignment.hmm_from + model.offset,
+                        d.alignment.hmm_to + model.offset,
+                        model.full or model.hmm.M,
+                        d.score,
+                        "+" if d.env_from <= d.env_to else "-",
+                    )
+                )
     return out
 
 
-def scan(seqs: dict[str, str], model_files: list[Path] | list[Model], cpus: int = 0, evalue: float = EVALUE,
-         want: dict[str, set[str]] | None = None, cache: HitCache | None = None) -> dict[str, list[Hit]]:
+def scan(
+    seqs: dict[str, str],
+    model_files: list[Path] | list[Model],
+    cpus: int = 0,
+    evalue: float = EVALUE,
+    want: dict[str, set[str]] | None = None,
+    cache: HitCache | None = None,
+) -> dict[str, list[Hit]]:
     """nhmmer of the models against the sequences (pyhmmer); hits with E <= ``evalue`` per Z_MB of target.
 
     Identical sequences are scanned once; (model, chunk) jobs run on ``cpus`` threads (default: all
@@ -280,8 +316,7 @@ def scan(seqs: dict[str, str], model_files: list[Path] | list[Model], cpus: int 
     per_seq: dict[str, list[Hit]] = {s: [] for s in uniq}
     todo: list[tuple[Model, list[str]]] = []
     for m in models:
-        targets = [s for s, names in uniq.items()
-                   if want is None or any(m.region in want.get(n, ()) for n in names)]
+        targets = [s for s, names in uniq.items() if want is None or any(m.region in want.get(n, ()) for n in names)]
         keys = {s: cache.key(s, m, evalue) for s in targets}
         got = cache.get(list(keys.values()))
         for s in targets:
@@ -300,9 +335,14 @@ def scan(seqs: dict[str, str], model_files: list[Path] | list[Model], cpus: int 
         jobs += [(m, rest[i::k]) for i in range(k)]
     jobs.sort(key=lambda j: -j[0].hmm.M * sum(map(len, j[1])))  # big jobs first: no long tail
     if jobs:
-        logger.info("nhmmer: %d models x %d sequences, %d jobs on %d threads%s",
-                    len(todo), len({s for _, r in todo for s in r}), len(jobs), threads,
-                    f" (E <= {evalue:g})" if evalue != EVALUE else "")
+        logger.info(
+            "nhmmer: %d models x %d sequences, %d jobs on %d threads%s",
+            len(todo),
+            len({s for _, r in todo for s in r}),
+            len(jobs),
+            threads,
+            f" (E <= {evalue:g})" if evalue != EVALUE else "",
+        )
     with ThreadPoolExecutor(threads) as ex:
         for (m, chunk), res in zip(jobs, ex.map(lambda j: _nhmmer(j[0], j[1], evalue), jobs)):
             cache.put({cache.key(s, m, evalue): h for s, h in zip(chunk, res)})
@@ -381,20 +421,24 @@ def explained(hits: list[Hit], length: int) -> bool:
     covered = [False] * length
     strong = set()
     for h in hits:
-        if h.region in r.spans and r.spans[h.region][:2] == (h.start, h.end) \
-                and h.score >= STRONG_BITS_PER_BP * (h.end - h.start + 1):
+        if (
+            h.region in r.spans
+            and r.spans[h.region][:2] == (h.start, h.end)
+            and h.score >= STRONG_BITS_PER_BP * (h.end - h.start + 1)
+        ):
             strong.add(h.region)
-            covered[h.start - 1: h.end] = [True] * (h.end - h.start + 1)
+            covered[h.start - 1 : h.end] = [True] * (h.end - h.start + 1)
     if "5.8s" in strong:
         for k in ("its1", "its2"):
             if k in r.spans:
                 a, b, _ = r.spans[k]
-                covered[a - 1: b] = [True] * (b - a + 1)
+                covered[a - 1 : b] = [True] * (b - a + 1)
     return bool(strong) and length - sum(covered) <= MAX_UNEXPLAINED_BP
 
 
-def ragged(hits: list[Hit], length: int, tiled: set[str], slack: int = 20, overlap: int = 200
-           ) -> list[tuple[str, int, int]]:
+def ragged(
+    hits: list[Hit], length: int, tiled: set[str], slack: int = 20, overlap: int = 200
+) -> list[tuple[str, int, int]]:
     """Ends of tiled regions that stop >= ``slack`` bp short of the next region (or the record end)
     on a side where the model has >= ``slack`` nodes left: weakly conserved ends that single tiles
     miss and the full model aligns (KU728933 16S: tiles 563-1206, full model 55-1206).
@@ -426,8 +470,16 @@ def extend(hits: list[Hit], region: str, ext: list[Hit]) -> list[Hit]:
     new = best
     for e in ext:
         if e.strand == best.strand and min(e.end, new.end) - max(e.start, new.start) >= 20:
-            new = Hit(region, min(new.start, e.start), max(new.end, e.end), min(new.hmm_from, e.hmm_from),
-                      max(new.hmm_to, e.hmm_to), new.hmm_len, new.score, new.strand)
+            new = Hit(
+                region,
+                min(new.start, e.start),
+                max(new.end, e.end),
+                min(new.hmm_from, e.hmm_from),
+                max(new.hmm_to, e.hmm_to),
+                new.hmm_len,
+                new.score,
+                new.strand,
+            )
     return [new if h is best else h for h in hits]
 
 
@@ -525,15 +577,15 @@ def read_sequences(paths: Iterable[str | Path], keep: set[str] | None = None) ->
             if not m or (keep is not None and m.group(1).split(".")[0] not in keep):
                 continue
             j = rec.find("\n", i + 1)
-            s = rec[j + 1:].translate(_NOT_BASES).upper() if j > 0 else ""
+            s = rec[j + 1 :].translate(_NOT_BASES).upper() if j > 0 else ""
             if s:
                 o = _ORGANISM.search(rec, 0, i)
                 yield m.group(1), o.group(1).strip() if o else "", s
 
 
-
-def read_codes(paths: Iterable[str | Path], keep: set[str] | None = None,
-               explicit_only: bool = False) -> dict[str, int]:
+def read_codes(
+    paths: Iterable[str | Path], keep: set[str] | None = None, explicit_only: bool = False
+) -> dict[str, int]:
     """accession.version -> translation table (protein_check.genetic_code) of GenBank records.
     explicit_only: keep only records that state a CDS /transl_table= themselves."""
     from g2t._extract.files import open_genbank
@@ -591,8 +643,10 @@ def _sub_hmms(model: Model, spans: list[tuple[int, int]]) -> list[Any]:
     out = []
     for lo, hi in spans:
         a, b = cols[lo - 1], cols[hi - 1] + 1
-        sub = TextMSA(name=f"{_s(model.hmm.name)}_{lo}-{hi}".encode(), sequences=[
-            TextSequence(name=f"s{i}".encode(), sequence=r[a:b]) for i, r in enumerate(msa.alignment)])
+        sub = TextMSA(
+            name=f"{_s(model.hmm.name)}_{lo}-{hi}".encode(),
+            sequences=[TextSequence(name=f"s{i}".encode(), sequence=r[a:b]) for i, r in enumerate(msa.alignment)],
+        )
         sub.reference = msa.reference[a:b]
         out.append(builder.build_msa(sub.digitize(al), Background(al))[0])
     f.parent.mkdir(parents=True, exist_ok=True)
@@ -623,16 +677,18 @@ def tile_models(models: list[Model]) -> list[Model]:
     return out
 
 
-def merge_tiles(hits: list[Hit], tiled: set[str] | frozenset[str] = frozenset({"12s", "16s", "18s", "28s"})
-                ) -> list[Hit]:
+def merge_tiles(
+    hits: list[Hit], tiled: set[str] | frozenset[str] = frozenset({"12s", "16s", "18s", "28s"})
+) -> list[Hit]:
     """Join hits of one region that continue each other on the record and on the model (tiles).
 
     Hits are joined across gaps (variable expansion segments of 28S, a weak tile) when the record
     gap is at most twice the model gap + 300 bp."""
     out: list[Hit] = [h for h in hits if h.region not in tiled]
     hits = [h for h in hits if h.region in tiled]
-    for (_, strand), hs in itertools.groupby(sorted(hits, key=lambda h: (h.region, h.strand, h.start)),
-                                             key=lambda h: (h.region, h.strand)):
+    for (_, strand), hs in itertools.groupby(
+        sorted(hits, key=lambda h: (h.region, h.strand, h.start)), key=lambda h: (h.region, h.strand)
+    ):
         chains: list[list[Hit]] = []
         for h in hs:
             for c in chains:
@@ -653,14 +709,34 @@ def merge_tiles(hits: list[Hit], tiled: set[str] | frozenset[str] = frozenset({"
             covered = set().union(*(range(h.start, h.end + 1) for h in c))
             # tiles overlap: count each residue's score once (summed score scaled to the covered length)
             score = sum(h.score for h in c) * len(covered) / sum(h.end - h.start + 1 for h in c)
-            out.append(Hit(c[0].region, min(h.start for h in c), max(h.end for h in c),
-                           min(h.hmm_from for h in c), max(h.hmm_to for h in c), c[0].hmm_len, round(score, 1), strand))
+            out.append(
+                Hit(
+                    c[0].region,
+                    min(h.start for h in c),
+                    max(h.end for h in c),
+                    min(h.hmm_from for h in c),
+                    max(h.hmm_to for h in c),
+                    c[0].hmm_len,
+                    round(score, 1),
+                    strand,
+                )
+            )
     return out
 
 
-def verify(inputs: list[str], g2t_dir: str, out_dir: str, models: list[Path] | None = None,
-           all_records: bool = False, cpus: int = 0, min_bp: int = 150, min_cover: float = 0.5,
-           cache: Path | None = None, cascade: bool = True, protein: bool = True) -> pd.DataFrame:
+def verify(
+    inputs: list[str],
+    g2t_dir: str,
+    out_dir: str,
+    models: list[Path] | None = None,
+    all_records: bool = False,
+    cpus: int = 0,
+    min_bp: int = 150,
+    min_cover: float = 0.5,
+    cache: Path | None = None,
+    cascade: bool = True,
+    protein: bool = True,
+) -> pd.DataFrame:
     """``cache``: SQLite file of hits per sequence and model (None: no cache); ``cascade``: run the
     models of g2t's region first, the rest only for records they do not explain; ``protein``: also search
     the records g2t could not type (unmatched, filtered) with protein models (g2t.protein_check), written
@@ -680,27 +756,35 @@ def verify(inputs: list[str], g2t_dir: str, out_dir: str, models: list[Path] | N
     hc = HitCache(cache)
     seqs = {a: s for a, (_, s) in recs.items()}
     every = {m.region for m in ms}
-    want = {a: (stage1_regions(g2t_types(gtype.get(a.split(".")[0]))) if cascade else None) or every
-            for a in seqs}
+    want = {a: (stage1_regions(g2t_types(gtype.get(a.split(".")[0]))) if cascade else None) or every for a in seqs}
     hits = scan(seqs, ms, cpus=cpus, want=want, cache=hc) if seqs else {}
     rest = {a: every - w for a, w in want.items() if w != every and not explained(hits.get(a, []), len(seqs[a]))}
     if rest:
-        logger.info("%d of %d records not explained by the models of their g2t type: other models",
-                    len(rest), len(seqs))
+        logger.info(
+            "%d of %d records not explained by the models of their g2t type: other models", len(rest), len(seqs)
+        )
         for a, h in scan({a: seqs[a] for a in rest}, ms, cpus=cpus, want=rest, cache=hc).items():
             hits.setdefault(a, []).extend(h)
     # tile ends that stop short of the neighbouring region / record end: the full model, there only
     tiled = {m.region for m in ms if m.full}
-    ends = {f"{a}\t{k}\t{x}": seqs[a][x - 1: y] for a, hs in hits.items()
-            for k, x, y in ragged(hs, len(seqs[a]), tiled)}
+    ends = {
+        f"{a}\t{k}\t{x}": seqs[a][x - 1 : y] for a, hs in hits.items() for k, x, y in ragged(hs, len(seqs[a]), tiled)
+    }
     if ends:
         logger.info("%d region ends the tiles did not reach: full model on those stretches", len(ends))
         got = scan(ends, whole, cpus=cpus, want={e: {e.split("\t")[1]} for e in ends}, cache=hc)
         for e, hs in got.items():
             a, k, first = e.split("\t")
             shift = int(first) - 1
-            hits[a] = extend(hits[a], k, [Hit(h.region, h.start + shift, h.end + shift, h.hmm_from, h.hmm_to,
-                                              h.hmm_len, h.score, h.strand) for h in hs if h.region == k])
+            hits[a] = extend(
+                hits[a],
+                k,
+                [
+                    Hit(h.region, h.start + shift, h.end + shift, h.hmm_from, h.hmm_to, h.hmm_len, h.score, h.strand)
+                    for h in hs
+                    if h.region == k
+                ],
+            )
     # records without any hit: once more at E <= 1e-3 (weak partial 5.8S of ITS records)
     again = {a: s for a, s in seqs.items() if a not in hits}
     if again:
@@ -713,18 +797,40 @@ def verify(inputs: list[str], g2t_dir: str, out_dir: str, models: list[Path] | N
         sup = supported_types(r, min_bp, min_cover)
         g = g2t_types(gtype.get(a.split(".")[0]))
         v = verdict(g, sup, bool(r.spans))
-        rows.append({"accession": a, "organism": org, "length": len(s), "g2t_status": stat.get(a.split(".")[0]),
-                     "g2t_type": ",".join(g), "sequence_type": ",".join(sup), "verdict": v,
-                     "regions": _fmt(r), "strand": r.strand if r.spans else ""})
+        rows.append(
+            {
+                "accession": a,
+                "organism": org,
+                "length": len(s),
+                "g2t_status": stat.get(a.split(".")[0]),
+                "g2t_type": ",".join(g),
+                "sequence_type": ",".join(sup),
+                "verdict": v,
+                "regions": _fmt(r),
+                "strand": r.strand if r.spans else "",
+            }
+        )
         for k, (x, y, _) in r.spans.items():
-            seg = s[x - 1: y]
+            seg = s[x - 1 : y]
             if r.strand == "-":
                 from Bio.Seq import Seq
 
                 seg = str(Seq(seg).reverse_complement())
             fasta.setdefault(k, []).append(f">{a} {org} {k}:{x}-{y}\n{seg}\n")
-    t = pd.DataFrame(rows, columns=["accession", "organism", "length", "g2t_status", "g2t_type", "sequence_type",
-                                    "verdict", "regions", "strand"])
+    t = pd.DataFrame(
+        rows,
+        columns=[
+            "accession",
+            "organism",
+            "length",
+            "g2t_status",
+            "g2t_type",
+            "sequence_type",
+            "verdict",
+            "regions",
+            "strand",
+        ],
+    )
     if protein:
         all_seqs = {a: (o, s) for a, o, s in read_sequences(inputs, set(status["acc_base"]))}
         t = _protein_step(t, recs, stat, gtype, out, cpus, inputs, all_seqs)
@@ -749,13 +855,21 @@ def restore_annotation(classify_dir: str | Path) -> list[str]:
     return done
 
 
-def _protein_step(t: pd.DataFrame, recs: dict[str, tuple[str, str]], stat: dict[str, str],
-                  gtype: dict[str, str], out: Path, cpus: int, inputs: Iterable[str | Path] = (),
-                  recs_all: dict[str, tuple[str, str]] | None = None) -> pd.DataFrame:
+def _protein_step(
+    t: pd.DataFrame,
+    recs: dict[str, tuple[str, str]],
+    stat: dict[str, str],
+    gtype: dict[str, str],
+    out: Path,
+    cpus: int,
+    inputs: Iterable[str | Path] = (),
+    recs_all: dict[str, tuple[str, str]] | None = None,
+) -> pd.DataFrame:
     from g2t import protein_check as pc
 
-    todo = recs_all if recs_all is not None else {
-        a: r for a, r in recs.items() if stat.get(a.split(".")[0]) != "assigned"}
+    todo = (
+        recs_all if recs_all is not None else {a: r for a, r in recs.items() if stat.get(a.split(".")[0]) != "assigned"}
+    )
     try:
         models = pc.load_models()
     except Exception as e:  # noqa: BLE001 - a broken install must not stop the rRNA check
@@ -825,8 +939,9 @@ def apply_to_assignments(t: pd.DataFrame, classify_dir: str | Path) -> dict[str,
         stats["changed"] += 1
         a.at[i, "gene_type"] = nt
         if "Assignment_reason" in a:
-            a.at[i, "Assignment_reason"] = (a.at[i, "Assignment_reason"] + " | " if a.at[i, "Assignment_reason"]
-                                            else "") + f"sequence (g2t-verify): {old or '-'} -> {nt or '-'}"
+            a.at[i, "Assignment_reason"] = (
+                a.at[i, "Assignment_reason"] + " | " if a.at[i, "Assignment_reason"] else ""
+            ) + f"sequence (g2t-verify): {old or '-'} -> {nt or '-'}"
         if not nt:
             move_out.append(i)
     assigned = set(a["ACCESSION"].astype(str))
@@ -881,10 +996,12 @@ def pipeline_step(inputs: list[str], out_root: str | Path, cpus: int = 0) -> lis
     t = verify(inputs, str(root), str(root / "verified_rrna"), models=models, cpus=cpus, cache=hit_cache_path())
     st = apply_to_assignments(t, classify_dir)
     counts = t["verdict"].value_counts().to_dict()
-    return [f"Step 2b: rRNA types checked against the sequence: {len(t)} records "
-            + ", ".join(f"{k} {n}" for k, n in counts.items())
-            + f"; gene type changed for {st['changed']} (no type left {st['removed']}), {st['added']} unmatched"
-            " records added; details: verified_rrna/verify.csv"] + _protein_line(root / "verified_rrna")
+    return [
+        f"Step 2b: rRNA types checked against the sequence: {len(t)} records "
+        + ", ".join(f"{k} {n}" for k, n in counts.items())
+        + f"; gene type changed for {st['changed']} (no type left {st['removed']}), {st['added']} unmatched"
+        " records added; details: verified_rrna/verify.csv"
+    ] + _protein_line(root / "verified_rrna")
 
 
 def _protein_line(out: Path) -> list[str]:
@@ -893,8 +1010,10 @@ def _protein_line(out: Path) -> list[str]:
     f = out / "unlabeled_check.csv"
     if not f.exists():
         return []
-    return [f"Step 2b: {pc.describe(pd.read_csv(f, dtype=str, keep_default_na=False))}; "
-            "details: verified_rrna/unlabeled_check.csv (candidates need a manual check)"]
+    return [
+        f"Step 2b: {pc.describe(pd.read_csv(f, dtype=str, keep_default_na=False))}; "
+        "details: verified_rrna/unlabeled_check.csv (candidates need a manual check)"
+    ]
 
 
 def describe(t: pd.DataFrame) -> list[str]:
@@ -908,10 +1027,13 @@ def describe(t: pd.DataFrame) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = ArgumentParser(prog="g2t-verify", description=__doc__.split("\n\n")[0],
-                                formatter_class=argparse.RawDescriptionHelpFormatter,
-                                epilog="examples:\n  g2t-verify -i gb/markers --g2t out -o verify\n"
-                                       "  g2t-verify -i gb/markers --g2t out -o verify --models my_rrna.hmm")
+    p = ArgumentParser(
+        prog="g2t-verify",
+        description=__doc__.split("\n\n")[0],
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="examples:\n  g2t-verify -i gb/markers --g2t out -o verify\n"
+        "  g2t-verify -i gb/markers --g2t out -o verify --models my_rrna.hmm",
+    )
     p.add_argument("-i", "--input", nargs="+", required=True, help="GenBank files or folders (with sequences)")
     p.add_argument("--g2t", required=True, metavar="DIR", help="output folder of the g2t run on these records")
     p.add_argument("-o", "--output", required=True, metavar="DIR")
@@ -920,37 +1042,62 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--min-bp", type=int, default=150, help="region length that counts as a gene (default 150)")
     p.add_argument("--min-cover", type=float, default=0.5, help="or this share of the model (default 0.5)")
     p.add_argument("--cpu", type=int, default=0, help="threads (default: all cores)")
-    p.add_argument("--no-cache", action="store_true",
-                   help=f"do not reuse or store hits (default cache: {hit_cache_path()})")
-    p.add_argument("--no-protein", action="store_true",
-                   help="skip the protein check of untyped records (six-frame Pfam search, unlabeled_check.csv)")
-    p.add_argument("--all-models", action="store_true",
-                   help="run every model on every record (default: g2t's region first, others if needed)")
-    p.add_argument("--suggest-dict", action="store_true",
-                   help="write dict_suggestions.csv and .txt to the output folder: gene wordings of titles the "
-                        "dictionary missed but the sequence proves (verdict new). Suggestions only, check them "
-                        "before g2t-classify --path-dict")
+    p.add_argument(
+        "--no-cache", action="store_true", help=f"do not reuse or store hits (default cache: {hit_cache_path()})"
+    )
+    p.add_argument(
+        "--no-protein",
+        action="store_true",
+        help="skip the protein check of untyped records (six-frame Pfam search, unlabeled_check.csv)",
+    )
+    p.add_argument(
+        "--all-models",
+        action="store_true",
+        help="run every model on every record (default: g2t's region first, others if needed)",
+    )
+    p.add_argument(
+        "--suggest-dict",
+        action="store_true",
+        help="write dict_suggestions.csv and .txt to the output folder: gene wordings of titles the "
+        "dictionary missed but the sequence proves (verdict new). Suggestions only, check them "
+        "before g2t-classify --path-dict",
+    )
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     import time
 
     t0 = time.monotonic()
-    t = verify(a.input, a.g2t, a.output, [Path(m) for m in a.models] if a.models else None, a.all, a.cpu,
-               a.min_bp, a.min_cover, cache=None if a.no_cache else hit_cache_path(), cascade=not a.all_models,
-               protein=not a.no_protein)
+    t = verify(
+        a.input,
+        a.g2t,
+        a.output,
+        [Path(m) for m in a.models] if a.models else None,
+        a.all,
+        a.cpu,
+        a.min_bp,
+        a.min_cover,
+        cache=None if a.no_cache else hit_cache_path(),
+        cascade=not a.all_models,
+        protein=not a.no_protein,
+    )
     print(f"time: {time.monotonic() - t0:.1f} s")
     for line in describe(t):
         print(line)
-    print(f"output: {a.output}/verify.csv, {a.output}/regions/*.fa"
-          + ("" if a.no_protein else f", {a.output}/unlabeled_check.csv"))
+    print(
+        f"output: {a.output}/verify.csv, {a.output}/regions/*.fa"
+        + ("" if a.no_protein else f", {a.output}/unlabeled_check.csv")
+    )
     if a.suggest_dict:
         from g2t.dictsuggest import suggest, write_suggestions
 
         sg = suggest(t, a.g2t)
         csv, txt = write_suggestions(sg, a.output)
         n_add = int((sg["status"] == "add").sum()) if len(sg) else 0
-        print(f"dictionary suggestions: {csv}" + (f", {txt}" if txt else " (no addable entries, no .txt)")
-              + f"; add {n_add}, check {len(sg) - n_add}")
+        print(
+            f"dictionary suggestions: {csv}"
+            + (f", {txt}" if txt else " (no addable entries, no .txt)")
+            + f"; add {n_add}, check {len(sg) - n_add}"
+        )
     return 0
 
 

@@ -50,8 +50,18 @@ MAX_HYPOTHESES = 3
 TOP_HITS = 40
 MIN_QCOV = 50.0
 DEFAULT_MODEL = "GTR+F+I+G4"  # fixed: ModelFinder (MFP) costs 5-30 min per tree; --place-model MFP for it
-COLS = ["accession", "gene", "placement_hypothesis", "placement_stage", "placement_sister", "placement_support",
-        "ufboot", "au_p", "placement_n_tips", "placement_note"]
+COLS = [
+    "accession",
+    "gene",
+    "placement_hypothesis",
+    "placement_stage",
+    "placement_sister",
+    "placement_support",
+    "ufboot",
+    "au_p",
+    "placement_n_tips",
+    "placement_note",
+]
 
 
 # ------------------------------------------------------------------ which records, which groups
@@ -75,8 +85,9 @@ def format_lineage(lin: dict[str, str]) -> str:
 PLACE_RANKS = ("phylum", "class", "order", "family")  # the tree tests family membership, nothing finer
 
 
-def lca_conflict(rank: str, taxon: str, declared: dict[str, str],
-                 lineage_by_name: Callable[[str], dict[str, str]] | None = None) -> bool:
+def lca_conflict(
+    rank: str, taxon: str, declared: dict[str, str], lineage_by_name: Callable[[str], dict[str, str]] | None = None
+) -> bool:
     """A plain BLAST LCA (rank, taxon) outside the declared family: it contradicts the declared lineage at family
     or above, or (a genus / species LCA) its own family, looked up by name, is not the declared family. A genus or
     species dispute inside the declared family is not a placement question (Thoracophelia arctica records 100%
@@ -99,8 +110,12 @@ def is_candidate(row: dict, lineage_by_name: Callable[[str], dict[str, str]] | N
         return cr in PLACE_RANKS
     if str(row.get("blast_lca_taxon") or "") == "mixed":
         return True
-    return lca_conflict(str(row.get("blast_lca_rank") or ""), str(row.get("blast_lca_taxon") or ""),
-                        parse_lineage(str(row.get("declared_lineage") or "")), lineage_by_name)
+    return lca_conflict(
+        str(row.get("blast_lca_rank") or ""),
+        str(row.get("blast_lca_taxon") or ""),
+        parse_lineage(str(row.get("declared_lineage") or "")),
+        lineage_by_name,
+    )
 
 
 def group_label(lin: dict[str, str], declared: dict[str, str]) -> str:
@@ -122,8 +137,9 @@ def group_label(lin: dict[str, str], declared: dict[str, str]) -> str:
 # ------------------------------------------------------------------ tree reading and decisions
 
 
-def sister(newick: str, query: str, group_of: dict[str, str], cover: dict[str, float],
-           min_cover: float = 0.5) -> tuple[list[str], float]:
+def sister(
+    newick: str, query: str, group_of: dict[str, str], cover: dict[str, float], min_cover: float = 0.5
+) -> tuple[list[str], float]:
     """Groups in the query's sister clade (smallest clade with >= 1 usable other tip, any support) and its
     support (0-1)."""
     from g2t import phylo
@@ -145,7 +161,7 @@ def stage1_decide(sis: list[str], sup: float, h0: str, support: float = SH_SUPPO
 
 def parse_au(iqtree_report: str) -> list[float]:
     """p-AU of each user tree, in input order, from an IQ-TREE .iqtree report (last column of the table)."""
-    sec = iqtree_report[iqtree_report.find("USER TREES"):]
+    sec = iqtree_report[iqtree_report.find("USER TREES") :]
     out = []
     for line in sec.splitlines():
         if not re.match(r"\s*\d+\s+-\d", line):
@@ -179,8 +195,12 @@ def fetch_ranges(db: str | Path, blastdbcmd: str, ranges: list[tuple[str, int, i
     for acc, s, e in ranges:
         lo, hi, strand = (s, e, "plus") if s <= e else (e, s, "minus")
         entry = acc.split("|")[-2] if acc.count("|") >= 2 else acc
-        r = subprocess.run([blastdbcmd, "-db", db.name, "-entry", entry, "-range", f"{lo}-{hi}", "-strand", strand,
-                            "-outfmt", "%s"], capture_output=True, text=True, env=env)
+        r = subprocess.run(
+            [blastdbcmd, "-db", db.name, "-entry", entry, "-range", f"{lo}-{hi}", "-strand", strand, "-outfmt", "%s"],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
         seq = r.stdout.strip().split("\n")[0] if r.returncode == 0 else ""
         if seq:
             out[acc] = seq
@@ -200,10 +220,19 @@ class Case:
     note: str = ""
 
 
-def assemble(query: str, gene: str, qseq: str, declared: dict[str, str], study: dict,
-             family_of: dict[str, str], hits: pd.DataFrame, lineage_of: Callable[[str, str], dict[str, str]],
-             fetch: Callable[[list[tuple[str, int, int]]], dict[str, str]], exclude: set[str],
-             context: pd.DataFrame | None = None) -> Case:
+def assemble(
+    query: str,
+    gene: str,
+    qseq: str,
+    declared: dict[str, str],
+    study: dict,
+    family_of: dict[str, str],
+    hits: pd.DataFrame,
+    lineage_of: Callable[[str, str], dict[str, str]],
+    fetch: Callable[[list[tuple[str, int, int]]], dict[str, str]],
+    exclude: set[str],
+    context: pd.DataFrame | None = None,
+) -> Case:
     """Tips for one disputed record. ``study``: {acc: (seq, Tip)} of this gene; ``family_of``: acc_key -> declared
     Family of the dataset records; ``lineage_of(staxids, sseqid)`` -> {rank: name};
     ``fetch(ranges)`` -> {sseqid: seq}; ``context``: the hits of all records of this marker (a third group)."""
@@ -286,8 +315,7 @@ def _rename(newick: str, real: dict[str, str]) -> str:
     return buf.getvalue().strip()
 
 
-def _ml_and_au(c: Case, work: Path, iqtree: str, model: str,
-               threads: int) -> tuple[dict[str, float], list[str], float]:
+def _ml_and_au(c: Case, work: Path, iqtree: str, model: str, threads: int) -> tuple[dict[str, float], list[str], float]:
     """Stage 2 on the stage-1 alignment (trim.aln, tips s0..sN in ``c.seqs`` order)."""
     code = {k: f"s{i}" for i, k in enumerate(c.seqs)}
     real = {v: k for k, v in code.items()}
@@ -312,8 +340,11 @@ def _ml_and_au(c: Case, work: Path, iqtree: str, model: str,
     # better than it is (Shimodaira 2002); its own p-value is not a hypothesis and is dropped
     trees.append((work / "ml.treefile").read_text().strip())
     (work / "cands.trees").write_text("\n".join(trees) + "\n")
-    subprocess.run(base + ["-z", str(work / "cands.trees"), "-n", "0", "-zb", "10000", "-au",
-                           "--prefix", str(work / "au")], check=True, capture_output=True)
+    subprocess.run(
+        base + ["-z", str(work / "cands.trees"), "-n", "0", "-zb", "10000", "-au", "--prefix", str(work / "au")],
+        check=True,
+        capture_output=True,
+    )
     ps = parse_au((work / "au.iqtree").read_text())
     if len(ps) != len(hyps) + 1:
         raise ValueError(f"AU table has {len(ps)} trees, expected {len(hyps) + 1}")
@@ -323,9 +354,18 @@ def _ml_and_au(c: Case, work: Path, iqtree: str, model: str,
 def place_case(c: Case, work: Path, tools, iqtree: str | None, model: str, threads: int) -> dict:
     from g2t import phylo
 
-    row = {"accession": c.accession, "gene": c.gene, "placement_hypothesis": "unresolved", "placement_stage": "",
-           "placement_sister": "", "placement_support": "", "ufboot": "", "au_p": "",
-           "placement_n_tips": len(c.seqs), "placement_note": c.note}
+    row = {
+        "accession": c.accession,
+        "gene": c.gene,
+        "placement_hypothesis": "unresolved",
+        "placement_stage": "",
+        "placement_sister": "",
+        "placement_support": "",
+        "ufboot": "",
+        "au_p": "",
+        "placement_n_tips": len(c.seqs),
+        "placement_note": c.note,
+    }
     if c.note:
         row["placement_hypothesis"] = ""  # not tested (no tree), unlike 'unresolved' (tested, undecided)
         return row
@@ -353,25 +393,57 @@ def place_case(c: Case, work: Path, tools, iqtree: str | None, model: str, threa
     except (subprocess.CalledProcessError, OSError, ValueError) as e:
         row["placement_note"] = "; ".join(notes + [f"IQ-TREE failed: {e}"])
         return row
-    row.update(placement_stage="iqtree", placement_sister="/".join(sis2), ufboot=round(sup2 * 100),
-               au_p=";".join(f"{g}={v:.3g}" for g, v in p.items()), placement_hypothesis=au_decide(p, c.h0),
-               placement_note="; ".join(notes))
+    row.update(
+        placement_stage="iqtree",
+        placement_sister="/".join(sis2),
+        ufboot=round(sup2 * 100),
+        au_p=";".join(f"{g}={v:.3g}" for g, v in p.items()),
+        placement_hypothesis=au_decide(p, c.h0),
+        placement_note="; ".join(notes),
+    )
     return row
 
 
-def place_all(blast: pd.DataFrame, inputs, g2t_dir, db, hits_dir, blastn: str = "blastn", threads: int = 16,
-              model: str = DEFAULT_MODEL, jobs: int = 4, tax: Taxonomy | None = None,
-              fallback: dict[str, dict[str, str]] | None = None) -> pd.DataFrame:
+def parse_only(spec: str) -> set[str]:
+    """``--place-only`` value: a file with one accession per line, or accessions separated by commas / spaces.
+    Returns version-less accession keys."""
+    p = Path(spec)
+    text = p.read_text() if p.is_file() else spec
+    lines = (ln.split("#")[0] for ln in text.splitlines())
+    return {acc_key(t) for ln in lines for t in re.split(r"[,\s;]+", ln) if t}
+
+
+def place_all(
+    blast: pd.DataFrame,
+    inputs,
+    g2t_dir,
+    db,
+    hits_dir,
+    blastn: str = "blastn",
+    threads: int = 16,
+    model: str = DEFAULT_MODEL,
+    jobs: int = 4,
+    tax: Taxonomy | None = None,
+    fallback: dict[str, dict[str, str]] | None = None,
+    only: set[str] | None = None,
+) -> pd.DataFrame:
     """Tree placement of every disputed record of a blastcheck table (``blastcheck.run_blastcheck`` output).
     ``hits_dir`` holds the ``<gene>.hits.tsv`` files of that run; ``fallback``: acc_key -> lineage for hit taxids the
-    local taxonomy does not know."""
+    local taxonomy does not know. ``only`` (acc_key set): place exactly these records, disputed or not, and no
+    others."""
     from g2t import phylo
 
     cols = pd.DataFrame(columns=COLS)
     if blast is None or blast.empty:
         return cols
     tax = tax or Taxonomy()
-    cand = [r for r in blast.fillna("").to_dict("records") if is_candidate(r, tax.by_name)]
+    rows = blast.fillna("").to_dict("records")
+    if only is not None:
+        cand = [r for r in rows if acc_key(str(r["accession"])) in only]
+        for miss in sorted(only - {acc_key(str(r["accession"])) for r in cand}):
+            logger.warning("--place-only: %s not in the BLAST table (no marker record?)", miss)
+    else:
+        cand = [r for r in rows if is_candidate(r, tax.by_name)]
     if not cand:
         return cols
     fb = fallback or {}
@@ -404,16 +476,31 @@ def place_all(blast: pd.DataFrame, inputs, g2t_dir, db, hits_dir, blastn: str = 
         if not declared.get("family"):
             declared["family"] = family_of.get(acc_key(q), "")
         if q not in study or hq.empty:
-            cases.append(Case(q, g, declared, declared.get("family", ""),
-                              note="query sequence or its BLAST hits not found"))
+            cases.append(
+                Case(q, g, declared, declared.get("family", ""), note="query sequence or its BLAST hits not found")
+            )
             continue
-        cases.append(assemble(q, g, study[q][0], declared, study, family_of, hq, lineage_of,
-                              lambda rg: fetch_ranges(db, bdc, rg), exclude, context=allh))
+        cases.append(
+            assemble(
+                q,
+                g,
+                study[q][0],
+                declared,
+                study,
+                family_of,
+                hq,
+                lineage_of,
+                lambda rg: fetch_ranges(db, bdc, rg),
+                exclude,
+                context=allh,
+            )
+        )
     work = Path(hits_dir) / "place"
     jobs = max(1, min(jobs, len(cases)))
     per = max(1, threads // jobs)
     logger.info("tree placement of %d BLAST-disputed records (%d at a time, %d threads each)", len(cases), jobs, per)
     with ThreadPoolExecutor(jobs) as ex:
-        rows = list(ex.map(lambda c: place_case(c, work / f"{c.gene}_{acc_key(c.accession)}", tools, iqtree,
-                                                model, per), cases))
+        rows = list(
+            ex.map(lambda c: place_case(c, work / f"{c.gene}_{acc_key(c.accession)}", tools, iqtree, model, per), cases)
+        )
     return pd.DataFrame(rows, columns=COLS)

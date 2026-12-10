@@ -36,7 +36,7 @@
 | `g2t-curate` (step 6) | matrix + your table → corrected matrix with a change log | fix coordinates, names, references |
 | `g2t-mitostats` | mitogenome records → tables, thesis-style figures, interactive HTML report | how were the mitogenomes of a clade sequenced and assembled, and where were they published? |
 | `g2t-cite` | records marked "Unpublished" → their papers on Crossref | complete the journal information |
-| `g2t-screen` | records + g2t types → per marker, sequences almost identical to another genus or far from all others (possible contamination or misidentification); runs as step 5 of `g2t`; `--tree` places every sequence in gene trees with related families (FAMSA + FastTree, as OrthoFinder) and flags those sitting in another family or genus; `--blast-db DB --place` tests only BLAST-disputed records in a tree with the BLAST hit taxa (FastTree, then IQ-TREE constrained trees + AU test) | find what used to take align → distances → tree by hand, e.g. Opheliidae COI OQ417162 "Polyophthalmus pictus" 0.4% from *Armandia* |
+| `g2t-screen` | records + g2t types → per marker, sequences almost identical to another genus or far from all others (possible contamination or misidentification); runs as step 5 of `g2t`; `--tree` places every sequence in gene trees with related families (FAMSA + FastTree, as OrthoFinder) and flags those sitting in another family or genus; `--blast-db DB --place` tests only BLAST-disputed records in a tree with the BLAST hit taxa (FastTree, then IQ-TREE constrained trees + AU test); `--place-only ACC[,ACC]|FILE` places only the named records | find what used to take align → distances → tree by hand, e.g. Opheliidae COI OQ417162 "Polyophthalmus pictus" 0.4% from *Armandia* |
 | `g2t-verify` | records + g2t types → which rRNA the sequence really is (12S, 16S, 18S, 5.8S, 28S, ITS1/ITS2), with coordinates and cut regions | catch mislabelled records, e.g. 16S titled "small subunit" (Hesionidae) or "18S…ITS…28S" records holding only ITS |
 
 ## Installation
@@ -164,7 +164,7 @@ Input: GenBank flat files (`.gb`, `.gbf`, `.gbk`, `.gbff`, `.genbank`) or direct
 | 3 | `g2t-voucher -i s2/assigned_genes_types_all.csv -o s3` | → `updated_species_voucher.csv` (specimen key = organism + voucher) |
 | 3b | `g2t-reconcile -i s3/updated_species_voucher.csv -o s3` | → `reconciled_species_voucher.csv`, `reconcile_report.csv` |
 | 4 | `g2t-organize -i s3/reconciled_species_voucher.csv -o matrix.csv` | → specimen × gene matrix |
-| 5 | `g2t-screen -i gb/markers --g2t OUT [--tree]` | → `organized_genes/screen.csv`; matrix column `screen_flags`; with `--tree`, gene trees with related families → `organized_genes/phylo/phylo_flags.csv`, `phylo_taxon_notes.csv`; with `--blast-db DB --place`, BLAST conflicts tested by tree + AU → `organized_genes/blastplace.csv` |
+| 5 | `g2t-screen -i gb/markers --g2t OUT [--tree]` | → `organized_genes/screen.csv`; matrix column `screen_flags`; with `--tree`, gene trees with related families → `organized_genes/phylo/phylo_flags.csv`, `phylo_taxon_notes.csv`; with `--blast-db DB --place` (or `--place-only ACC,...`), BLAST conflicts tested by tree + AU → `organized_genes/blastplace.csv` |
 | 6 | `g2t-curate -m matrix_A.xlsx -u your_table_B.xlsx -o curated_C.xlsx` | → corrected matrix C (sheets Matrix / Changes / Problems / Column mapping / Matrix (GenBank)) (optional) |
 
 Output of the full pipeline:

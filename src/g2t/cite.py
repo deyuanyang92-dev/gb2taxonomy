@@ -52,8 +52,15 @@ from g2t._argparse import ArgumentParser
 UA = "g2t-cite (gb2taxonomy; https://github.com/deyuanyang92-dev/gb2taxonomy)"
 CROSSREF = "https://api.crossref.org/works"
 # Crossref types that are papers (not "component" = figure/table of a paper, "peer-review", "dataset" ...)
-PAPER_TYPES = {"journal-article", "proceedings-article", "posted-content", "book-chapter", "dissertation",
-               "report", "book"}
+PAPER_TYPES = {
+    "journal-article",
+    "proceedings-article",
+    "posted-content",
+    "book-chapter",
+    "dissertation",
+    "report",
+    "book",
+}
 TIERS = ["high", "medium", "check", "low", "none"]
 CURATE_COLUMNS = ["accession", "Ref1Title", "Ref1Authors", "Ref1Journal", "curation_source"]
 _NOT_PUBLISHED = ("Unpublished", "Submitted", "Direct Submission")
@@ -199,9 +206,12 @@ def crossref_search(mailto: str = "") -> SearchFn:
     ua = UA + (f"; mailto:{mailto}" if mailto else "")
 
     def search(title: str, first_author: str, year: int | None) -> list[dict[str, Any]]:
-        q = {"query.bibliographic": title, "rows": "5",
-             "select": "DOI,title,author,container-title,short-container-title,issued,published-print,"
-                       "published-online,type,volume,issue,page,article-number"}
+        q = {
+            "query.bibliographic": title,
+            "rows": "5",
+            "select": "DOI,title,author,container-title,short-container-title,issued,published-print,"
+            "published-online,type,volume,issue,page,article-number",
+        }
         if first_author:
             q["query.author"] = first_author
         if year:
@@ -220,8 +230,7 @@ def crossref_search(mailto: str = "") -> SearchFn:
     return search
 
 
-def score_items(title: str, authors: str, items: list[dict[str, Any]],
-                organisms: Iterable[str] = ()) -> dict[str, Any]:
+def score_items(title: str, authors: str, items: list[dict[str, Any]], organisms: Iterable[str] = ()) -> dict[str, Any]:
     """Best Crossref record for a GenBank (title, authors): title similarity + 0.3 x author overlap.
 
     A paper whose title does not name the record's taxon (when the GenBank title does) gets
@@ -241,10 +250,19 @@ def score_items(title: str, authors: str, items: list[dict[str, Any]],
         ov = round(shared / len(sn), 2) if sn else 0.0
         score = ts + 0.3 * ov
         if not best or score > best["_score"]:
-            best = {"_score": score, "_shared": shared, "_agree": bool(agree),
-                    "title_sim": ts, "author_overlap": ov, "doi": it.get("DOI", ""),
-                    "cr_title": ct, "cr_authors": cr_authors(it), "cr_journal": genbank_journal(it),
-                    "cr_year": cr_year(it), "cr_type": it.get("type", "")}
+            best = {
+                "_score": score,
+                "_shared": shared,
+                "_agree": bool(agree),
+                "title_sim": ts,
+                "author_overlap": ov,
+                "doi": it.get("DOI", ""),
+                "cr_title": ct,
+                "cr_authors": cr_authors(it),
+                "cr_journal": genbank_journal(it),
+                "cr_year": cr_year(it),
+                "cr_type": it.get("type", ""),
+            }
     if not best:
         return {"tier": "none"}
     best.pop("_score")
@@ -252,8 +270,9 @@ def score_items(title: str, authors: str, items: list[dict[str, Any]],
     return best
 
 
-def best_match(title: str, authors: str, year: int | None, search: SearchFn,
-               organisms: Iterable[str] = ()) -> dict[str, Any]:
+def best_match(
+    title: str, authors: str, year: int | None, search: SearchFn, organisms: Iterable[str] = ()
+) -> dict[str, Any]:
     sn = surnames(authors)
     return score_items(title, authors, search(title, sn[0] if sn else "", year), organisms)
 
@@ -266,13 +285,19 @@ def _from_genbank(paths: list[str]) -> Iterator[dict[str, Any]]:
 
     for rec in _records(_gb_files(paths)):
         refs = rec.annotations.get("references", [])
-        yield {"accession": rec.id, "organism": rec.annotations.get("organism", ""),
-               "refs": [(r.journal or "", r.title or "", r.authors or "") for r in refs]}
+        yield {
+            "accession": rec.id,
+            "organism": rec.annotations.get("organism", ""),
+            "refs": [(r.journal or "", r.title or "", r.authors or "") for r in refs],
+        }
 
 
 def _from_table(path: str) -> Iterator[dict[str, Any]]:
-    df = pd.read_excel(path) if path.lower().endswith((".xlsx", ".xls")) else pd.read_csv(
-        path, sep="\t" if path.lower().endswith(".tsv") else ",", low_memory=False, dtype=str)
+    df = (
+        pd.read_excel(path)
+        if path.lower().endswith((".xlsx", ".xls"))
+        else pd.read_csv(path, sep="\t" if path.lower().endswith(".tsv") else ",", low_memory=False, dtype=str)
+    )
     df = df.fillna("")
     acc = next((c for c in ("accession", "VERSION", "ACCESSION", "Accession") if c in df.columns), df.columns[0])
     org = next((c for c in ("organism", "ORGANISM", "Organism") if c in df.columns), None)
@@ -280,8 +305,10 @@ def _from_table(path: str) -> Iterator[dict[str, Any]]:
     if not n:
         raise SystemExit(f"{path}: no Ref1Journal .. RefNJournal columns")
     for _, r in df.iterrows():
-        refs = [(str(r.get(f"Ref{i}Journal", "")), str(r.get(f"Ref{i}Title", "")), str(r.get(f"Ref{i}Authors", "")))
-                for i in range(1, n + 1)]
+        refs = [
+            (str(r.get(f"Ref{i}Journal", "")), str(r.get(f"Ref{i}Title", "")), str(r.get(f"Ref{i}Authors", "")))
+            for i in range(1, n + 1)
+        ]
         yield {"accession": str(r[acc]), "organism": str(r[org]) if org else "", "refs": refs}
 
 
@@ -301,22 +328,35 @@ def unpublished_groups(records: Iterable[dict[str, Any]]) -> pd.DataFrame:
         refs = r["refs"]
         if not is_unpublished(j for j, _, _ in refs):
             continue
-        title, authors = next(((t, a) for j, t, a in refs
-                               if j.startswith("Unpublished") and t and t != "Direct Submission"), ("", ""))
+        title, authors = next(
+            ((t, a) for j, t, a in refs if j.startswith("Unpublished") and t and t != "Direct Submission"), ("", "")
+        )
         if not title:
             continue
         years = [int(m.group(1)) for j, _, _ in refs if (m := re.search(r"Submitted \(\d{2}-\w{3}-(\d{4})\)", j))]
-        rows.append({"accession": r["accession"], "organism": r["organism"], "title": title, "authors": authors,
-                     "submit_year": max(years) if years else None})
+        rows.append(
+            {
+                "accession": r["accession"],
+                "organism": r["organism"],
+                "title": title,
+                "authors": authors,
+                "submit_year": max(years) if years else None,
+            }
+        )
     cols = ["title", "authors", "submit_year", "n_records", "accessions", "organisms"]
     if not rows:
         return pd.DataFrame(columns=cols)
     d = pd.DataFrame(rows)
-    g = d.groupby(["title", "authors"], sort=False).agg(
-        submit_year=("submit_year", "max"), n_records=("accession", "size"),
-        accessions=("accession", "; ".join),
-        organisms=("organism", lambda s: "; ".join(dict.fromkeys(s))),
-    ).reset_index()
+    g = (
+        d.groupby(["title", "authors"], sort=False)
+        .agg(
+            submit_year=("submit_year", "max"),
+            n_records=("accession", "size"),
+            accessions=("accession", "; ".join),
+            organisms=("organism", lambda s: "; ".join(dict.fromkeys(s))),
+        )
+        .reset_index()
+    )
     return g[cols]
 
 
@@ -330,8 +370,9 @@ def _key(title: str, authors: str) -> str:
 CACHE_VERSION = 2
 
 
-def match_groups(groups: pd.DataFrame, search: SearchFn, cache_path: Path | None = None,
-                 delay: float = 0.2, progress: bool = True) -> pd.DataFrame:
+def match_groups(
+    groups: pd.DataFrame, search: SearchFn, cache_path: Path | None = None, delay: float = 0.2, progress: bool = True
+) -> pd.DataFrame:
     """Score each (title, authors) group. The raw Crossref answers are cached, so a rerun (or a change
     of the scoring rules) queries only groups not seen before."""
     cache: dict[str, list[dict[str, Any]]] = {}
@@ -342,8 +383,9 @@ def match_groups(groups: pd.DataFrame, search: SearchFn, cache_path: Path | None
 
     def save() -> None:
         if cache_path:
-            cache_path.write_text(json.dumps({"version": CACHE_VERSION, "items": cache}, ensure_ascii=False),
-                                  encoding="utf-8")
+            cache_path.write_text(
+                json.dumps({"version": CACHE_VERSION, "items": cache}, ensure_ascii=False), encoding="utf-8"
+            )
 
     out = []
     todo = sum(_key(t, a) not in cache for t, a in zip(groups["title"], groups["authors"]))
@@ -365,8 +407,9 @@ def match_groups(groups: pd.DataFrame, search: SearchFn, cache_path: Path | None
                 if progress:
                     print(f"   Crossref {done}/{todo}", file=sys.stderr)
             time.sleep(delay)
-        out.append({**g.to_dict(), **score_items(g["title"], g["authors"], cache[k],
-                                                  str(g.get("organisms", "")).split("; "))})
+        out.append(
+            {**g.to_dict(), **score_items(g["title"], g["authors"], cache[k], str(g.get("organisms", "")).split("; "))}
+        )
     save()
     t = pd.DataFrame(out)
     t["tier"] = pd.Categorical(t["tier"], TIERS + ["error"], ordered=True) if len(t) else []
@@ -385,8 +428,23 @@ def curate_table(cand: pd.DataFrame, tiers: tuple[str, ...] = ("high", "medium")
 
 def write_output(cand: pd.DataFrame, path: Path) -> None:
     cur = curate_table(cand)
-    cols = ["tier", "title_sim", "author_overlap", "n_records", "title", "cr_title", "authors", "cr_authors",
-            "cr_journal", "cr_year", "doi", "cr_type", "submit_year", "organisms", "accessions"]
+    cols = [
+        "tier",
+        "title_sim",
+        "author_overlap",
+        "n_records",
+        "title",
+        "cr_title",
+        "authors",
+        "cr_authors",
+        "cr_journal",
+        "cr_year",
+        "doi",
+        "cr_type",
+        "submit_year",
+        "organisms",
+        "accessions",
+    ]
     cand = cand[[c for c in cols if c in cand.columns]].copy()
     if "doi" in cand:
         cand["doi"] = [f"https://doi.org/{d}" if isinstance(d, str) and d else "" for d in cand["doi"]]
@@ -411,22 +469,32 @@ def write_output(cand: pd.DataFrame, path: Path) -> None:
                 cell.font = Font(bold=True)
             for col in w.columns:
                 w.column_dimensions[col[0].column_letter].width = min(
-                    60, max(10, *(len(str(c.value or "")) for c in col[:50])))
+                    60, max(10, *(len(str(c.value or "")) for c in col[:50]))
+                )
 
 
-def run(inputs: list[str], output: str, search: SearchFn | None = None, delay: float = 0.2,
-        progress: bool = True) -> pd.DataFrame:
+def run(
+    inputs: list[str], output: str, search: SearchFn | None = None, delay: float = 0.2, progress: bool = True
+) -> pd.DataFrame:
     out = Path(output)
     out.parent.mkdir(parents=True, exist_ok=True)
     groups = unpublished_groups(read_records(inputs))
     if progress:
-        print(f"   {int(groups['n_records'].sum()) if len(groups) else 0} unpublished records, "
-              f"{len(groups)} distinct (title, authors)", file=sys.stderr)
+        print(
+            f"   {int(groups['n_records'].sum()) if len(groups) else 0} unpublished records, "
+            f"{len(groups)} distinct (title, authors)",
+            file=sys.stderr,
+        )
     if not len(groups):
         cand = pd.DataFrame(columns=["tier", "accessions"])
     else:
-        cand = match_groups(groups, search or crossref_search(os.environ.get("CROSSREF_MAILTO", "")),
-                            cache_path=out.parent / "crossref_cache.json", delay=delay, progress=progress)
+        cand = match_groups(
+            groups,
+            search or crossref_search(os.environ.get("CROSSREF_MAILTO", "")),
+            cache_path=out.parent / "crossref_cache.json",
+            delay=delay,
+            progress=progress,
+        )
     write_output(cand, out)
     return cand
 
@@ -442,11 +510,19 @@ def main(argv: list[str] | None = None) -> int:
         "  g2t-curate -m matrix.xlsx -u cite.xlsx -o curated.xlsx   # apply sheet 'Curate'\n"
         "  g2t-mitostats -i gb/mitogenome-header -o mito --citations cite.xlsx",
     )
-    p.add_argument("-i", "--input", nargs="+", required=True,
-                   help="GenBank files/folders, or g2t tables (.csv/.tsv/.xlsx) with Ref1Journal.. columns")
+    p.add_argument(
+        "-i",
+        "--input",
+        nargs="+",
+        required=True,
+        help="GenBank files/folders, or g2t tables (.csv/.tsv/.xlsx) with Ref1Journal.. columns",
+    )
     p.add_argument("-o", "--output", required=True, help="cite.xlsx (or .csv -> _curate.csv + _candidates.csv)")
-    p.add_argument("--mailto", default=os.environ.get("CROSSREF_MAILTO", ""),
-                   help="your e-mail for the Crossref polite pool (default: $CROSSREF_MAILTO; none sent otherwise)")
+    p.add_argument(
+        "--mailto",
+        default=os.environ.get("CROSSREF_MAILTO", ""),
+        help="your e-mail for the Crossref polite pool (default: $CROSSREF_MAILTO; none sent otherwise)",
+    )
     p.add_argument("--delay", type=float, default=0.2, help="seconds between Crossref queries (default 0.2)")
     p.add_argument("-q", "--quiet", action="store_true")
     a = p.parse_args(argv)

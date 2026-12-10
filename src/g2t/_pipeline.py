@@ -320,13 +320,22 @@ def _run(
     params_file = out_root / ".g2t_params.json"
     # also: every setting of steps 3/3b/4/5 and the hash of the assigned table (a re-run step 1/2/2b that
     # changed it must invalidate the later steps; A-009)
-    params = json.loads(json.dumps({
-        "skip_reconcile": bool(skip_reconcile), "reconcile_min_confidence": reconcile_min_confidence,
-        "skip_verify": bool(skip_verify), "skip_screen": bool(skip_screen),
-        "normalize_columns": bool(normalize_columns), "voucher_extra": voucher_extra or {},
-        "organize_extra": organize_extra or {},
-        "assigned_sha256": _sha256(str(out_assigned_all)) if Path(out_assigned_all).exists() else None,
-    }, default=str, sort_keys=True))
+    params = json.loads(
+        json.dumps(
+            {
+                "skip_reconcile": bool(skip_reconcile),
+                "reconcile_min_confidence": reconcile_min_confidence,
+                "skip_verify": bool(skip_verify),
+                "skip_screen": bool(skip_screen),
+                "normalize_columns": bool(normalize_columns),
+                "voucher_extra": voucher_extra or {},
+                "organize_extra": organize_extra or {},
+                "assigned_sha256": _sha256(str(out_assigned_all)) if Path(out_assigned_all).exists() else None,
+            },
+            default=str,
+            sort_keys=True,
+        )
+    )
     try:
         old_params = json.loads(params_file.read_text(encoding="utf-8"))
     except (OSError, ValueError):

@@ -6,6 +6,7 @@ specimens and is not used). One row per accession x run with ENA's read_run meta
 strategy and read volume of the data an assembly was made from can be checked. ``run_link`` says where the run came
 from (``record`` or ``biosample``). Results are lookups, never written over GenBank-derived columns.
 """
+
 from __future__ import annotations
 
 import urllib.parse
@@ -16,11 +17,36 @@ import pandas as pd
 from g2t._argparse import ArgumentParser
 from g2t.litmethods import CACHE_VERSION, ENA, Cache, _get
 
-FIELDS = ["run_accession", "experiment_accession", "study_accession", "sample_accession", "secondary_sample_accession",
-          "instrument_platform", "instrument_model", "library_strategy", "library_source", "library_layout",
-          "read_count", "base_count", "first_public"]
-_NEW = ["run", "experiment", "study", "sample", "biosample", "platform", "model", "strategy", "source", "layout",
-        "reads", "bases", "first_public"]
+FIELDS = [
+    "run_accession",
+    "experiment_accession",
+    "study_accession",
+    "sample_accession",
+    "secondary_sample_accession",
+    "instrument_platform",
+    "instrument_model",
+    "library_strategy",
+    "library_source",
+    "library_layout",
+    "read_count",
+    "base_count",
+    "first_public",
+]
+_NEW = [
+    "run",
+    "experiment",
+    "study",
+    "sample",
+    "biosample",
+    "platform",
+    "model",
+    "strategy",
+    "source",
+    "layout",
+    "reads",
+    "bases",
+    "first_public",
+]
 GENOMIC = {"wgs", "wga", "wxs"}
 
 
@@ -33,7 +59,7 @@ def _query(q: str) -> list[dict[str, str]]:
 def runs_meta(runs: list[str], cache: Cache) -> dict[str, dict[str, str]]:
     todo = [r for r in runs if f"{CACHE_VERSION}:sr:{r}" not in cache.d]
     for i in range(0, len(todo), 50):
-        part = todo[i:i + 50]
+        part = todo[i : i + 50]
         got = {d["run"]: d for d in _query(" OR ".join(f"run_accession={r}" for r in part))}
         for r in part:
             if r in got:  # unknown runs are not cached: ENA may get them later
@@ -59,8 +85,11 @@ def build(table: str | pd.DataFrame, cache: Cache, limit: int = 0) -> pd.DataFra
     for n, (_, r) in enumerate(t.iterrows(), 1):
         if n % 100 == 0:
             cache.save()
-        base = {"accession": r["accession"], "organism": r.get("organism", ""),
-                "biosample_in_record": r.get("biosample", "")}
+        base = {
+            "accession": r["accession"],
+            "organism": r.get("organism", ""),
+            "biosample_in_record": r.get("biosample", ""),
+        }
         runs = [x for x in r.get("sra_runs", "").split("; ") if x]
         link, found = "record", []
         if runs:
@@ -73,9 +102,15 @@ def build(table: str | pd.DataFrame, cache: Cache, limit: int = 0) -> pd.DataFra
         if not found:
             rows.append({**base, "run_link": link, "note": "no run found in ENA"})
         for d in found:
-            rows.append({**base, "run_link": link, **d,
-                         "note": "" if d.get("strategy") else "run not returned by ENA",
-                         "genomic": "yes" if d.get("strategy", "").lower() in GENOMIC else "no"})
+            rows.append(
+                {
+                    **base,
+                    "run_link": link,
+                    **d,
+                    "note": "" if d.get("strategy") else "run not returned by ENA",
+                    "genomic": "yes" if d.get("strategy", "").lower() in GENOMIC else "no",
+                }
+            )
     cache.save()
     cache.defer = False
     return pd.DataFrame(rows)

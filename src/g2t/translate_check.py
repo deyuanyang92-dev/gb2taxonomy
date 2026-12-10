@@ -11,8 +11,25 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-PROTEIN_CODING = {"coi", "cox1", "cox2", "cox3", "cob", "cytb", "coii", "coiii", "nd1", "nd2", "nd3", "nd4", "nd4l",
-                  "nd5", "nd6", "atp6", "atp8"}
+PROTEIN_CODING = {
+    "coi",
+    "cox1",
+    "cox2",
+    "cox3",
+    "cob",
+    "cytb",
+    "coii",
+    "coiii",
+    "nd1",
+    "nd2",
+    "nd3",
+    "nd4",
+    "nd4l",
+    "nd5",
+    "nd6",
+    "atp6",
+    "atp8",
+}
 MIN_LEN = 150  # shorter fragments are not judged
 _B = "TCAG"
 _AA = "FFLLSSSSYY**CCWWLLLLPPPPHHQQRRRRIIMMTTTTNNKKSSSSVVVVAAAADDEEGGGG"  # table 5 (invertebrate mito)
@@ -44,6 +61,8 @@ def table_for_taxonomy(taxonomy: str) -> int:
     if "Viridiplantae" in tx:
         return 1
     return 5
+
+
 _COMP = str.maketrans("ACGTRYKMBDHVNacgtrykmbdhvn", "TGCAYRMKVHDBNtgcayrmkvhdbn")
 
 
@@ -60,7 +79,7 @@ class TranslationResult:
 def translate(seq: str, frame: int = 0, table: int = 5) -> str:
     s = seq.upper().replace("U", "T")
     codon = codon_table(table)
-    return "".join(codon.get(s[i:i + 3], "X") for i in range(frame, len(s) - 2, 3))
+    return "".join(codon.get(s[i : i + 3], "X") for i in range(frame, len(s) - 2, 3))
 
 
 def check_translation(seq: str, gene: str, table: int = 5) -> TranslationResult:
@@ -83,6 +102,7 @@ def check_translation(seq: str, gene: str, table: int = 5) -> TranslationResult:
     res.internal_stops, res.frame, res.strand, res.n_codons = best  # type: ignore[misc]
     if res.internal_stops:
         res.flag = "numt_suspect"
-        res.note = (f"{res.internal_stops} internal stop(s) in the best frame (table {table}): "
-                    "numt, frameshift or wrong gene")
+        res.note = (
+            f"{res.internal_stops} internal stop(s) in the best frame (table {table}): numt, frameshift or wrong gene"
+        )
     return res

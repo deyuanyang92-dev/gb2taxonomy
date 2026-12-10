@@ -180,3 +180,35 @@ def test_regression_lc661359_blast_mollusca_but_au_keeps_opheliidae():
     p = bp.parse_au((PILOT / "LC661359.1" / "au.iqtree").read_text())
     assert len(p) == 3
     assert bp.au_decide({"Opheliidae": p[0], "Mollusca": p[1]}, "Opheliidae") == "declared"
+
+
+def test_parse_only_accepts_list_or_file(tmp_path):
+    assert bp.parse_only("PP652280.1, ON716040;MW284800") == {"PP652280", "ON716040", "MW284800"}
+    f = tmp_path / "acc.txt"
+    f.write_text("# poly\nPP652282\nPP652283.1\n\n")
+    assert bp.parse_only(str(f)) == {"PP652282", "PP652283"}
+
+
+def test_place_all_only_selects_requested_records_not_disputed_ones(monkeypatch, tmp_path):
+    """--place-only: an undisputed record is placed, a disputed one outside the list is not."""
+    from g2t import phylo
+
+    blast = pd.DataFrame([
+        {"accession": "AA000001.1", "gene": "coi", "gate": "ok", "conflict_rank": "", "blast_lca_taxon": "Ophelia",
+         "blast_lca_rank": "genus", "declared_lineage": "family=Opheliidae"},
+        {"accession": "BB000002.1", "gene": "coi", "gate": "ok", "conflict_rank": "phylum", "blast_lca_taxon": "",
+         "blast_lca_rank": "", "declared_lineage": "family=Opheliidae"}])
+    assert bp.is_candidate(blast.iloc[1].to_dict()) and not bp.is_candidate(blast.iloc[0].to_dict())
+    seen = []
+    monkeypatch.setattr(phylo, "_table", lambda d: pd.DataFrame({"ACCESSION": ["AA000001", "BB000002"],
+                                                                 "Family": ["Opheliidae"] * 2}))
+    monkeypatch.setattr(phylo, "marker_sets", lambda *a, **k: {})
+    monkeypatch.setattr(phylo.Tools, "find", classmethod(lambda cls, **k: None))
+    monkeypatch.setattr(phylo, "find_tool", lambda *n: None)
+    monkeypatch.setattr(bp, "place_case", lambda c, *a, **k: seen.append(c.accession) or {"accession": c.accession})
+    tax = type("T", (), {"by_name": staticmethod(lambda n: {}), "lineage": staticmethod(lambda t: {})})()
+    out = bp.place_all(blast, [], tmp_path, "db", tmp_path, tax=tax, only={"AA000001"})
+    assert seen == ["AA000001.1"] and len(out) == 1
+    seen.clear()
+    bp.place_all(blast, [], tmp_path, "db", tmp_path, tax=tax)
+    assert seen == ["BB000002.1"]

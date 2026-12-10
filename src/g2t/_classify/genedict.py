@@ -134,8 +134,9 @@ def read_gene_dict_file(path_dict: str) -> dict[str, list[str]]:
     elif ext == ".py":
         import warnings
 
-        warnings.warn(f"{path_dict}: a .py gene dictionary is executed as code; use .yaml, .json, .csv or .txt",
-                      stacklevel=2)
+        warnings.warn(
+            f"{path_dict}: a .py gene dictionary is executed as code; use .yaml, .json, .csv or .txt", stacklevel=2
+        )
         spec = importlib.util.spec_from_file_location("ext_dict", path_dict)
         if spec is None or spec.loader is None:
             raise ImportError(f"cannot load {path_dict}")

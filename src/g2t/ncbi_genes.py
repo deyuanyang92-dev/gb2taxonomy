@@ -115,8 +115,23 @@ ALIASES = {
 # so these are the common markers, not all gene types (all of GENES can be downloaded with --gene).
 MITO_GENES = ["COI", "COII", "COIII", "CYTB", "ND1", "ND2", "ND4", "ND5", "ATP6", "12S", "16S"]
 # every mitochondrial gene of GENES: a mitogenome holds all of them (used by --gene, not only the report list)
-MITO_ALL = ["COI", "COII", "COIII", "CYTB", "ND1", "ND2", "ND3", "ND4", "ND4L", "ND5", "ND6", "ATP6", "ATP8",
-            "12S", "16S"]
+MITO_ALL = [
+    "COI",
+    "COII",
+    "COIII",
+    "CYTB",
+    "ND1",
+    "ND2",
+    "ND3",
+    "ND4",
+    "ND4L",
+    "ND5",
+    "ND6",
+    "ATP6",
+    "ATP8",
+    "12S",
+    "16S",
+]
 NUCLEAR_GENES = ["18S", "28S", "5.8S", "ITS", "H3", "EF1A", "RPB2"]
 PLASTID_GENES = ["RBCL", "MATK", "TRNL-TRNF", "PSBA-TRNH"]
 
@@ -161,8 +176,7 @@ def dictionary_titles(gene: str) -> list[str]:
     for s in own:
         # a synonym of two types is no evidence for either; rRNA names shared by the mitochondrial and the
         # nuclear subunit ("ssu rrna": 12S and 18S) are kept, with the compartment filter below
-        shared = count[s] - (1 if t in _RRNA_PAIR and s in {x.strip().lower() for x in d.get(_RRNA_PAIR[t], [])}
-                             else 0)
+        shared = count[s] - (1 if t in _RRNA_PAIR and s in {x.strip().lower() for x in d.get(_RRNA_PAIR[t], [])} else 0)
         if shared > 1 or _NOT_PHRASE.search(s):
             continue
         if any(re.search(rf"(?<!\w){re.escape(k)}(?!\w)", s) for k in kept):

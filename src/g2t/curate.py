@@ -353,8 +353,10 @@ _ALIASES = [
     ("collection_date", [r"collection.?date", r"^date$", r"采集日期", r"采集时间", r"^日期$"]),
     ("Ref1Authors", [r"^ref1authors$", r"^authors?$", r"作者"]),
     ("Ref1Journal", [r"^ref1journal$", r"^journal$", r"期刊"]),
-    ("Ref1Title", [r"^ref1title$", r"^title$", r"publication", r"reference", r"^paper$", r"^article$",
-                   r"题目", r"文献", r"论文"]),
+    (
+        "Ref1Title",
+        [r"^ref1title$", r"^title$", r"publication", r"reference", r"^paper$", r"^article$", r"题目", r"文献", r"论文"],
+    ),
     ("collected_by", [r"collector", r"collected.?by", r"采集人"]),
     ("identified_by", [r"identifier", r"identified.?by", r"determiner", r"鉴定人"]),
 ]
@@ -677,9 +679,7 @@ def parse_map(items) -> dict:
 
 
 def main(argv: list[str] | None = None) -> None:
-    p = ArgumentParser(
-        description="Update the NCBI matrix (A) from your own table (B) -> a corrected matrix (C)"
-    )
+    p = ArgumentParser(description="Update the NCBI matrix (A) from your own table (B) -> a corrected matrix (C)")
     p.add_argument("-m", "--matrix", required=True, help="matrix A: .xlsx (sheet 'Matrix') / .csv / .tsv")
     p.add_argument(
         "-u", "--updates", help="table B: your own Excel/csv with any column names (or a g2t corrections template)"

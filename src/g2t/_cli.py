@@ -164,7 +164,9 @@ def _run_pipeline(argv, prog="g2t run"):
         "--quiet", action="store_true", help="No progress messages or final summary (errors are still printed)"
     )
     ap.add_argument(
-        "-v", "--verbose", action="store_true",
+        "-v",
+        "--verbose",
+        action="store_true",
         help="Also print and log DEBUG lines (per-step inputs, hashes, why a step was or was not reused)",
     )
     ap.add_argument("--skip-extract", action="store_true", help="Skip step 1 (use its output in -o)")
@@ -221,8 +223,9 @@ def _run_pipeline(argv, prog="g2t run"):
     from g2t._pipeline import run
 
     # every g2t.* logger (the steps and the orchestrator) goes to the console and to OUTPUT/g2t-run.log
-    rl = runlog.start("g2t", "g2t run", Path(args.output).expanduser() / "g2t-run.log", quiet=args.quiet,
-                      verbose=args.verbose)
+    rl = runlog.start(
+        "g2t", "g2t run", Path(args.output).expanduser() / "g2t-run.log", quiet=args.quiet, verbose=args.verbose
+    )
     rl.logger.info("input: %s", ", ".join(args.input))
     rl.logger.info("output: %s", args.output)
     try:
@@ -243,8 +246,13 @@ def _run_pipeline(argv, prog="g2t run"):
         rl.close("failed")
         raise SystemExit(1)
 
-    done = ["", "All steps complete!", f"  Output: {result.output_dir}", f"  Steps:  {result.steps_completed}",
-            f"  Time:   {result.elapsed:.1f}s"]
+    done = [
+        "",
+        "All steps complete!",
+        f"  Output: {result.output_dir}",
+        f"  Steps:  {result.steps_completed}",
+        f"  Time:   {result.elapsed:.1f}s",
+    ]
     for line in done:
         if not args.quiet:
             print(line)
@@ -389,6 +397,14 @@ def main_screen(argv=None):
     _version_flag(argv, "g2t-screen")
     check_dependencies()
     from g2t.screen import main
+
+    return main(argv)
+
+
+def main_attrib(argv=None):
+    """g2t-attrib — six genus/family attribution checks, one sub-directory per method."""
+    _version_flag(argv, "g2t-attrib")
+    from g2t.attrib import main
 
     return main(argv)
 

@@ -7,6 +7,7 @@ users can look the paper up themselves. For open-access hits the full text is do
 list is cut off, and the Methods text is run through the same regex rules as ``mito_methods.yaml``.
 Results are *suggestions* (``lit_*`` columns), never written over the GenBank-derived columns.
 """
+
 from __future__ import annotations
 
 import html
@@ -97,8 +98,10 @@ def search_accession(acc: str) -> list[dict[str, str]]:
         url = f"{EPMC}/search?query={q}&format=json&pageSize=25&resultType=lite&cursorMark={urllib.parse.quote(cursor)}"
         data = json.loads(_get(url))
         res = data.get("resultList", {}).get("result", [])
-        out += [{k: str(r.get(k, "")) for k in ("pmid", "pmcid", "doi", "title", "authorString", "journalTitle",
-                                                "pubYear")} for r in res]
+        out += [
+            {k: str(r.get(k, "")) for k in ("pmid", "pmcid", "doi", "title", "authorString", "journalTitle", "pubYear")}
+            for r in res
+        ]
         nxt = data.get("nextCursorMark", "")
         if not res or not nxt or nxt == cursor:
             break
@@ -110,8 +113,10 @@ def search_pmid(pmid: str) -> list[dict[str, str]]:
     """The article a record's own REFERENCE ... PUBMED field points to (Europe PMC, resultType lite)."""
     q = urllib.parse.quote(f"EXT_ID:{pmid} AND SRC:MED")
     data = json.loads(_get(f"{EPMC}/search?query={q}&format=json&pageSize=5&resultType=lite"))
-    return [{k: str(r.get(k, "")) for k in ("pmid", "pmcid", "doi", "title", "authorString", "journalTitle",
-                                            "pubYear")} for r in data.get("resultList", {}).get("result", [])]
+    return [
+        {k: str(r.get(k, "")) for k in ("pmid", "pmcid", "doi", "title", "authorString", "journalTitle", "pubYear")}
+        for r in data.get("resultList", {}).get("result", [])
+    ]
 
 
 def fetch_xml(pmcid: str) -> str:
@@ -170,13 +175,19 @@ def accession_re(acc: str) -> re.Pattern:
 
 
 _SENT = re.compile(r"(?<=[.;])\s+(?=[A-Z(])")
-_DEPOSIT = re.compile(r"submitted|deposit|accession (?:no|number)|registered|"
-                      r"available (?:in|at|from|under)|GenBank under|"
-                      r"under (?:the )?accession|has been (?:uploaded|released)|were? (?:uploaded|released)|"
-                      r"assigned (?:GenBank )?accession|GenBank accession|released assembly|"
-                      r"mitochondrial genome\s*\([^)]{0,30}\)\s*was assembled", re.I)
-_REUSE = re.compile(r"download|retriev|obtain\w* from|taken from|sequences? (?:of|from) (?:other|related)|"
-                    r"outgroup|used in (?:the )?(?:phylogen|analys)|reference sequence", re.I)
+_DEPOSIT = re.compile(
+    r"submitted|deposit|accession (?:no|number)|registered|"
+    r"available (?:in|at|from|under)|GenBank under|"
+    r"under (?:the )?accession|has been (?:uploaded|released)|were? (?:uploaded|released)|"
+    r"assigned (?:GenBank )?accession|GenBank accession|released assembly|"
+    r"mitochondrial genome\s*\([^)]{0,30}\)\s*was assembled",
+    re.I,
+)
+_REUSE = re.compile(
+    r"download|retriev|obtain\w* from|taken from|sequences? (?:of|from) (?:other|related)|"
+    r"outgroup|used in (?:the )?(?:phylogen|analys)|reference sequence",
+    re.I,
+)
 
 
 def title_names_organism(title: str, organism: str) -> bool:
@@ -196,7 +207,7 @@ def accession_role(body: str, acc: str, title: str = "", organism: str = "") -> 
     if not rx.search(body):
         return "absent", ""
     # a character window, not a sentence: "accession no. OP104125" would be cut at "no."
-    wins = [body[max(0, m.start() - 220): m.end() + 60] for m in rx.finditer(body)]
+    wins = [body[max(0, m.start() - 220) : m.end() + 60] for m in rx.finditer(body)]
     for w in wins:
         if _DEPOSIT.search(w) and not _REUSE.search(w):
             return "reports", w
@@ -244,10 +255,12 @@ def ena_runs(runs: list[str], cache: Cache) -> dict[str, dict[str, str]]:
     NCBI SRA runs (SRR/DRR) too. Queried 50 at a time and cached per run."""
     todo = [r for r in runs if f"{CACHE_VERSION}:r:{r}" not in cache.d]
     for i in range(0, len(todo), 50):
-        part = todo[i:i + 50]
+        part = todo[i : i + 50]
         q = urllib.parse.quote(" OR ".join(f"run_accession={r}" for r in part))
-        url = (f"{ENA}/search?result=read_run&query={q}&fields=run_accession,instrument_platform,instrument_model,"
-               "library_strategy&format=tsv&limit=0")
+        url = (
+            f"{ENA}/search?result=read_run&query={q}&fields=run_accession,instrument_platform,instrument_model,"
+            "library_strategy&format=tsv&limit=0"
+        )
         got: dict[str, dict[str, str]] = {}
         for line in _get(url).decode().splitlines()[1:]:
             f = line.split("\t") + [""] * 4
@@ -263,12 +276,16 @@ def ena_sample_runs(samples: list[str], cache: Cache) -> list[str]:
     specimens and is not used). Found runs are cached with their instrument fields."""
     runs: list[str] = []
     for smp in samples:
+
         def fetch(smp=smp):
             q = urllib.parse.quote(f"sample_accession={smp} OR secondary_sample_accession={smp}")
-            url = (f"{ENA}/search?result=read_run&query={q}&fields=run_accession,instrument_platform,instrument_model,"
-                   "library_strategy&format=tsv&limit=0")
+            url = (
+                f"{ENA}/search?result=read_run&query={q}&fields=run_accession,instrument_platform,instrument_model,"
+                "library_strategy&format=tsv&limit=0"
+            )
             lines = _get(url).decode().splitlines()[1:]
             return [ln.split("\t") + [""] * 4 for ln in lines if ln.strip()]
+
         for f in cache.get(f"b:{smp}", fetch, ttl=SEARCH_TTL):
             cache.get(f"r:{f[0]}", lambda f=f: {"platform": f[1], "model": f[2], "strategy": f[3]})
             runs.append(f[0])
@@ -322,8 +339,11 @@ def run(table: str, out: str, cache_path: str | None = None, limit: int = 0, del
             cache.save()
         acc = str(r["accession"])
         base = {"accession": acc, "organism": r.get("organism", "")}
-        if (r.get("sra_runs") or r.get("biosample")) and r.get("seq_category", "") in ("", "Unknown", "NGS") \
-                and not r.get("seq_platforms", ""):
+        if (
+            (r.get("sra_runs") or r.get("biosample"))
+            and r.get("seq_category", "") in ("", "Unknown", "NGS")
+            and not r.get("seq_platforms", "")
+        ):
             try:
                 runs = r["sra_runs"].split("; ") if r.get("sra_runs") else []
                 via = "ENA read_run instrument fields"
@@ -356,14 +376,21 @@ def run(table: str, out: str, cache_path: str | None = None, limit: int = 0, del
             continue
         kept = 0
         for h in hits:
-            row = {**base, **{f"lit_{k}": v for k, v in h.items()},
-                   "lit_via": "record REFERENCE PUBMED" if h["pmid"] in own else "accession in article text",
-                   "lit_links": "; ".join(x for x in (
-                       f"https://doi.org/{h['doi']}" if h["doi"] else "",
-                       f"https://pubmed.ncbi.nlm.nih.gov/{h['pmid']}/" if h["pmid"] else "",
-                       f"https://europepmc.org/article/MED/{h['pmid']}" if h["pmid"] else "",
-                       ) if x),
-                   "lit_note": "paper listed; full text not open access"}
+            row = {
+                **base,
+                **{f"lit_{k}": v for k, v in h.items()},
+                "lit_via": "record REFERENCE PUBMED" if h["pmid"] in own else "accession in article text",
+                "lit_links": "; ".join(
+                    x
+                    for x in (
+                        f"https://doi.org/{h['doi']}" if h["doi"] else "",
+                        f"https://pubmed.ncbi.nlm.nih.gov/{h['pmid']}/" if h["pmid"] else "",
+                        f"https://europepmc.org/article/MED/{h['pmid']}" if h["pmid"] else "",
+                    )
+                    if x
+                ),
+                "lit_note": "paper listed; full text not open access",
+            }
             if h["pmcid"]:
                 try:
                     xml = cache.get("x:" + h["pmcid"], lambda p=h["pmcid"]: fetch_xml(p))
@@ -377,11 +404,13 @@ def run(table: str, out: str, cache_path: str | None = None, limit: int = 0, del
                     if role in ("reports", "record_reference"):
                         row.update(parse_methods(meth, mito_paper=bool(re.search("mito", h["title"], re.I))))
                         row["method_source"] = row.get("method_source") or "literature Methods (Europe PMC)"
-                        row["lit_note"] = ("parsed from Methods section" if found else
-                                           "no Methods section found, whole text parsed") + "; confirm by hand"
+                        row["lit_note"] = (
+                            "parsed from Methods section" if found else "no Methods section found, whole text parsed"
+                        ) + "; confirm by hand"
                     else:
-                        row["lit_note"] = ("article mentions the accession but does not report depositing it; "
-                                           "methods not taken")
+                        row["lit_note"] = (
+                            "article mentions the accession but does not report depositing it; methods not taken"
+                        )
                 except Exception as e:
                     row["lit_note"] = f"full text failed: {e}"
                 time.sleep(delay)
