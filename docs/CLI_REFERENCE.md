@@ -560,7 +560,8 @@ options:
                         or this share of the model (default 0.5)
   --cpu CPU             threads (default: all cores)
   --no-cache            do not reuse or store hits (default cache:
-                        /root/.cache/g2t/verify_hits.sqlite)
+                        ~/.cache/g2t/verify_hits.sqlite, or under
+                        $XDG_CACHE_HOME)
   --no-protein          skip the protein check of untyped records (six-frame
                         Pfam search, unlabeled_check.csv)
   --all-models          run every model on every record (default: g2t's region

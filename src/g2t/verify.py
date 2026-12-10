@@ -1043,7 +1043,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--min-cover", type=float, default=0.5, help="or this share of the model (default 0.5)")
     p.add_argument("--cpu", type=int, default=0, help="threads (default: all cores)")
     p.add_argument(
-        "--no-cache", action="store_true", help=f"do not reuse or store hits (default cache: {hit_cache_path()})"
+        "--no-cache",
+        action="store_true",
+        help="do not reuse or store hits (default cache: ~/.cache/g2t/verify_hits.sqlite, or under $XDG_CACHE_HOME)",
     )
     p.add_argument(
         "--no-protein",

@@ -15,7 +15,7 @@ htmlcov/
 .DS_Store
 .env
 
-# Run outputs belong in /mnt/p/gb2taxonomy-data, never in the repo
+# Keep run outputs outside the repo
 *_gb/
 out/
 undefined/
