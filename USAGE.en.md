@@ -44,7 +44,7 @@ Options of every command: [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md).
 ## Requirements
 
 **Core dependencies** (required):
-- Python ≥ 3.9
+- Python ≥ 3.10
 - pandas ≥ 1.5
 - biopython ≥ 1.80
 - openpyxl ≥ 3.0: reading and writing Excel files in step 6 (`g2t-curate`)
@@ -56,7 +56,7 @@ Options of every command: [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md).
 
 ## Installation
 
-Python ≥ 3.9. One command in the gb2taxonomy folder; pip installs the dependencies:
+Python ≥ 3.10. One command in the gb2taxonomy folder; pip installs the dependencies:
 
 ```bash
 cd gb2taxonomy

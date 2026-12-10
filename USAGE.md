@@ -42,7 +42,7 @@ g2t 有六个模块，分两条主线。主线 1 构建并检查标本 × 基因
 ## 依赖要求
 
 **核心依赖** (必需):
-- Python ≥ 3.9
+- Python ≥ 3.10
 - pandas ≥ 1.5
 - biopython ≥ 1.80
 - openpyxl ≥ 3.0: Step 6（`g2t-curate`）读写 Excel 文件
@@ -54,7 +54,7 @@ g2t 有六个模块，分两条主线。主线 1 构建并检查标本 × 基因
 
 ## 安装
 
-需要 Python ≥ 3.9。在 gb2taxonomy 目录里运行一条命令，依赖由 pip 自动安装：
+需要 Python ≥ 3.10。在 gb2taxonomy 目录里运行一条命令，依赖由 pip 自动安装：
 
 ```bash
 cd gb2taxonomy                  # 例如 /mnt/p/gb2taxonomy

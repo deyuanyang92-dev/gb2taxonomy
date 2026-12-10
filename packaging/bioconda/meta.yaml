@@ -29,11 +29,11 @@ build:
 
 requirements:
   host:
-    - python >=3.9
+    - python >=3.10
     - pip
     - setuptools >=64
   run:
-    - python >=3.9
+    - python >=3.10
     - pandas >=1.5
     - biopython >=1.80
     - pyyaml >=6.0

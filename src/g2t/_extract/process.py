@@ -6,7 +6,8 @@ import csv
 import logging
 import os
 import time
-from typing import Any, Callable, Optional
+from collections.abc import Callable
+from typing import Any
 
 import pandas as pd
 from Bio import SeqIO
@@ -71,7 +72,7 @@ def count_record_terminators(file_path: str) -> int | None:
 
 
 RecordCallback = Callable[
-    [Optional[dict[str, str]], Optional[dict[str, str]], str, bool, RecordTrack, "FileResult"], None
+    [dict[str, str] | None, dict[str, str] | None, str, bool, RecordTrack, "FileResult"], None
 ]
 
 

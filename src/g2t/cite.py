@@ -43,7 +43,7 @@ import urllib.request
 from collections.abc import Callable, Iterable, Iterator
 from difflib import SequenceMatcher
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import pandas as pd
 
@@ -65,7 +65,7 @@ TIERS = ["high", "medium", "check", "low", "none"]
 CURATE_COLUMNS = ["accession", "Ref1Title", "Ref1Authors", "Ref1Journal", "curation_source"]
 _NOT_PUBLISHED = ("Unpublished", "Submitted", "Direct Submission")
 
-SearchFn = Callable[[str, str, Optional[int]], list[dict[str, Any]]]  # noqa: UP007 (runtime alias, Python 3.9)
+SearchFn = Callable[[str, str, int | None], list[dict[str, Any]]]
 
 
 # ------------------------------------------------------------------ text

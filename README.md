@@ -7,7 +7,7 @@
 **From an NCBI taxon name to a specimen × gene matrix, and to a report on how its mitogenomes were sequenced, assembled and published.**
 
 [![version](https://img.shields.io/badge/version-v0.06-2a78d6)](CHANGELOG.md)
-[![python](https://img.shields.io/badge/python-%E2%89%A53.9-2a78d6)](pyproject.toml)
+[![python](https://img.shields.io/badge/python-%E2%89%A53.10-2a78d6)](pyproject.toml)
 [![license](https://img.shields.io/badge/license-MIT-1baf7a)](LICENSE)
 [![demo](https://img.shields.io/badge/live%20demo-Annelida%20mitogenomes-eb6834)](https://deyuanyang92-dev.github.io/gb2taxonomy/demo/annelida_mitostats.html)
 
@@ -73,7 +73,7 @@ Every command runs as `g2t <command>` (`g2t download`, `g2t run`, `g2t verify`, 
 
 To update: in the gb2taxonomy folder run `git pull`, then `pip install -e ".[report]"` again (needed for new commands, dependencies and the version number), and check with `g2t --version`. See USAGE ("Updating" / "更新安装").
 
-Requirements: Python ≥ 3.9, pandas ≥ 1.5, Biopython ≥ 1.80, openpyxl ≥ 3.0 (Excel files of step 6, `g2t-curate`, `g2t-cite`), pyyaml ≥ 6.0 (reads the bundled gene dictionary `gene_dict.yaml`, the only copy of the synonyms), pyhmmer ≥ 0.10 (step 2b; not on Windows, where step 2b is skipped). The columns Class/Order/Family/Genus come from ete3 if it works; otherwise (e.g. on Python 3.13, where ete3 cannot be imported) they are fetched once from NCBI Taxonomy by TaxonID and cached in `gb_metadata/taxonomy_cache.json`. Without network access they stay empty and a warning says so. `g2t-mitostats` figures need matplotlib, its HTML report plotly (`pip install -e ".[report]"`).
+Requirements: Python ≥ 3.10, pandas ≥ 1.5, Biopython ≥ 1.80, openpyxl ≥ 3.0 (Excel files of step 6, `g2t-curate`, `g2t-cite`), pyyaml ≥ 6.0 (reads the bundled gene dictionary `gene_dict.yaml`, the only copy of the synonyms), pyhmmer ≥ 0.10 (step 2b; not on Windows, where step 2b is skipped). The columns Class/Order/Family/Genus come from ete3 if it works; otherwise (e.g. on Python 3.13, where ete3 cannot be imported) they are fetched once from NCBI Taxonomy by TaxonID and cached in `gb_metadata/taxonomy_cache.json`. Without network access they stay empty and a warning says so. `g2t-mitostats` figures need matplotlib, its HTML report plotly (`pip install -e ".[report]"`).
 
 ## Quick start
 
